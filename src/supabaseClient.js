@@ -5,4 +5,5 @@ const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 
 export const supabase = createClient(supabaseUrl, supabaseKey)
 
-window.supabase = supabase;
+// Dev-console access in the browser only; window doesn't exist during SSR.
+if (typeof window !== 'undefined') window.supabase = supabase;

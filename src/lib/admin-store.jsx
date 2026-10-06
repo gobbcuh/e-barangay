@@ -53,16 +53,9 @@ const STATUS_ACTION = {
 const globalForAdmin = globalThis;
 const AdminContext =
   globalForAdmin.__adminContext ?? (globalForAdmin.__adminContext = createContext(null));
-// Prototype-only administrator account. Not real authentication.
-const ADMIN = {
-  id: "a1",
-  fullName: "Raven Rotao",
-  email: "admin@barangay902.test",
-  role: "Barangay Administrator",
-  contact: "0917 902 0100",
-};
-export const ADMIN_EMAIL = "admin@barangay902.test";
-export const ADMIN_PASSWORD = "Admin123!";
+// profiles.role values that may open the admin portal.
+const STAFF_ROLES = ["staff", "admin"];
+const DEFAULT_ADMIN_NAME = "Barangay Administrator";
 // Published announcements are shared with every resident tab through localStorage
 // (see src/lib/broadcasts.js).
 const INITIAL_RESIDENTS = [
@@ -93,48 +86,44 @@ const INITIAL_ANNOUNCEMENTS = [
 ];
 const INITIAL_FEEDBACK = [
 ];
-const ADMIN_SESSION_KEY = "eb902-admin-session";
 export function AdminProvider({ children }) {
-  const [admin, setAdmin] = useState(null);
-  const [adminRestored, setAdminRestored] = useState(false);
-  const [residents, setResidents] = useState(INITIAL_RESIDENTS);
-  const [reports, setReports] = useState(INITIAL_REPORTS);
-  const [documents, setDocuments] = useState(INITIAL_DOCUMENTS);
-  const [announcements, setAnnouncements] = useState(INITIAL_ANNOUNCEMENTS);
-  const [feedback, setFeedback] = useState(INITIAL_FEEDBACK);
-  // Keep the admin signed in across reloads and direct URL visits.
-  useEffect(() => {
-    try {
-      if (window.sessionStorage.getItem(ADMIN_SESSION_KEY)) setAdmin(ADMIN);
-    } catch {
-      /* storage unavailable */
-    }
-    setAdminRestored(true);
-  }, []);
-  const loginAdmin = useCallback((email, password) => {
-    if (email.trim().toLowerCase() !== ADMIN_EMAIL || password !== ADMIN_PASSWORD) return false;
-    setAdmin(ADMIN);
-    try {
-      window.sessionStorage.setItem(ADMIN_SESSION_KEY, "1");
-    } catch {
-      /* storage unavailable */
-    }
-    return true;
-  }, []);
-  const logoutAdmin = useCallback(() => {
-    setAdmin(null);
-    try {
-      window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    } catch {
-      /* storage unavailable */
-    }
-  }, []);
   const {
+    user,
+    restored,
+    login,
+    logout,
     allReports: residentReports,
     allRequests: residentRequests,
     users: residentUsers,
     setUserStatus,
   } = useApp();
+  // The admin is the signed-in Supabase user whose profile has a staff or admin role.
+  const [adminEdits, setAdminEdits] = useState({});
+  useEffect(() => setAdminEdits({}), [user?.id]);
+  const admin = useMemo(
+    () => (user && STAFF_ROLES.includes(user.role) ? { ...user, ...adminEdits } : null),
+    [user, adminEdits],
+  );
+  const adminRestored = restored;
+  const adminNameRef = useRef(DEFAULT_ADMIN_NAME);
+  adminNameRef.current = admin?.fullName ?? DEFAULT_ADMIN_NAME;
+  const [residents, setResidents] = useState(INITIAL_RESIDENTS);
+  const [reports, setReports] = useState(INITIAL_REPORTS);
+  const [documents, setDocuments] = useState(INITIAL_DOCUMENTS);
+  const [announcements, setAnnouncements] = useState(INITIAL_ANNOUNCEMENTS);
+  const [feedback, setFeedback] = useState(INITIAL_FEEDBACK);
+  // Same Supabase sign-in as residents; only staff/admin profiles are let through.
+  const loginAdmin = useCallback(
+    async (email, password) => {
+      const result = await login(email, password);
+      if (!result.ok) return false;
+      if (STAFF_ROLES.includes(result.role)) return true;
+      await logout();
+      return false;
+    },
+    [login, logout],
+  );
+  const logoutAdmin = useCallback(() => logout(), [logout]);
   const updateResident = useCallback(
     (id, updates) =>
       setResidents((items) =>
@@ -206,7 +195,7 @@ export function AdminProvider({ children }) {
           from: "Pending",
           to: String(item.status),
           at: `${item.date} · 2:15 PM`,
-          by: ADMIN.fullName,
+          by: adminNameRef.current,
           remarks: item.remarks || undefined,
         });
       seed[item.id] = entries;
@@ -311,7 +300,7 @@ export function AdminProvider({ children }) {
             from: "Pending",
             to: String(item.status),
             at: String(item.updatedAt),
-            by: ADMIN.fullName,
+            by: adminNameRef.current,
           });
         next[item.id] = entries;
       }
@@ -437,7 +426,7 @@ export function AdminProvider({ children }) {
         from: prev?.status ?? "Unpaid",
         to: status,
         at,
-        by: ADMIN.fullName,
+        by: adminNameRef.current,
       };
       return {
         ...current,
@@ -470,7 +459,7 @@ export function AdminProvider({ children }) {
           from: String(item.status),
           to: String(updates.status),
           at,
-          by: ADMIN.fullName,
+          by: adminNameRef.current,
           remarks: remarks || undefined,
         };
         setTimelines((current) => {
@@ -664,7 +653,7 @@ export function AdminProvider({ children }) {
     setNotifications((list) => [broadcastNotification(ann), ...list]);
   }, []);
   const updateAdmin = useCallback(
-    (data) => setAdmin((current) => (current ? { ...current, ...data } : current)),
+    (data) => setAdminEdits((current) => ({ ...current, ...data })),
     [],
   );
   const value = useMemo(

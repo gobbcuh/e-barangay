@@ -1,45 +1,39 @@
-import { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { BROADCASTS_KEY, readBroadcasts } from "@/lib/broadcasts";
+import { supabase } from "@/supabaseClient";
 
 const AppContext = createContext(null);
 
-const SESSION_KEY = "eb902-demo-session";
-
-// Prototype-only accounts. No backend, no real authentication.
+// Display labels for profiles.verification_status, read by the UI as `user.status`.
 export const ACCOUNT_STATUS = {
   verified: "Verified",
   pending: "Pending Verification",
   rejected: "Rejected",
 };
 
-const MOCK_USERS = [
-  {
-    id: "u1",
-    fullName: "Raven Rotao",
-    birthday: "1992-04-18",
-    sex: "Female",
-    address: "12 Mabini St., Road 3, Barangay 902",
-    Roads: "Road 3",
-    validId: "Philippine National ID (PhilSys) — 1234-5678-9012",
-    contact: "0917 555 0142",
-    email: "resident1@barangay902.test",
-    password: "Resident123!",
-    status: ACCOUNT_STATUS.verified,
-  },
-  {
-    id: "u2",
-    fullName: "Stephanie Alvaran",
-    birthday: "1985-11-02",
-    sex: "Male",
-    address: "88 Rizal Ave., Road 1, Barangay 902",
-    Roads: "Road 1",
-    validId: "Driver's License — N01-88-123456",
-    contact: "0918 221 7788",
-    email: "resident2@barangay902.test",
-    password: "Resident123!",
-    status: ACCOUNT_STATUS.verified,
-  },
-];
+const INVALID_LOGIN = "Incorrect email address or password. Please try again.";
+
+// Load the profiles row that belongs to a Supabase Auth user.
+async function fetchProfile(authUserId) {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("owner_id", authUserId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+// Keep the profiles columns and add the camelCase fields the existing pages read.
+function toUser(profile) {
+  return {
+    ...profile,
+    fullName: profile.full_name,
+    birthday: profile.date_of_birth,
+    contact: profile.contact_number ?? "",
+    status: ACCOUNT_STATUS[profile.verification_status] ?? ACCOUNT_STATUS.pending,
+  };
+}
 
 const INITIAL_REPORTS = [
   
@@ -93,7 +87,7 @@ const normalize = (value) =>
     .toLowerCase();
 
 export function AppProvider({ children }) {
-  const [users, setUsers] = useState(MOCK_USERS);
+  const [users, setUsers] = useState([]);
   const [user, setUser] = useState(null);
   const [allReports, setAllReports] = useState(INITIAL_REPORTS);
   const [allRequests, setAllRequests] = useState(INITIAL_REQUESTS);
@@ -153,11 +147,6 @@ export function AppProvider({ children }) {
             );
             if (fresh.length) changed = true;
             return changed ? [...next, ...fresh] : prev;
-          });
-          setUser((current) => {
-            if (!current) return current;
-            const match = saved.users.find((n) => normalize(n.email) === normalize(current.email));
-            return match && match.status !== current.status ? { ...current, status: match.status } : current;
           });
         }
       } catch {
@@ -225,85 +214,121 @@ export function AppProvider({ children }) {
     }
   }, []);
 
-  // Keep the demo sign-in across page reloads.
-  useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem(SESSION_KEY);
-      if (saved) setUser(JSON.parse(saved));
-    } catch {
-      /* ignore unreadable session */
+  // Each sync bumps this; a profile fetch that finishes after a newer auth event is dropped.
+  const syncSeq = useRef(0);
+  const syncSession = useCallback(async (session) => {
+    const seq = ++syncSeq.current;
+    if (!session) {
+      setUser(null);
+      return;
     }
-    setRestored(true);
+    try {
+      const profile = await fetchProfile(session.user.id);
+      if (seq === syncSeq.current) setUser(profile ? toUser(profile) : null);
+    } catch {
+      if (seq === syncSeq.current) setUser(null);
+    }
   }, []);
 
+  // Restore the Supabase session on load and follow sign-in/sign-out from any tab.
   useEffect(() => {
-    if (!restored) return;
-    try {
-      if (user) sessionStorage.setItem(SESSION_KEY, JSON.stringify(user));
-      else sessionStorage.removeItem(SESSION_KEY);
-    } catch {
-      /* ignore unwritable session */
+    let active = true;
+    supabase.auth.getSession().then(async ({ data }) => {
+      await syncSession(data.session);
+      if (active) setRestored(true);
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      // INITIAL_SESSION is handled by getSession above; token refreshes don't change the profile.
+      if (event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") return;
+      // Supabase advises against awaiting its own calls inside this callback, so defer the fetch.
+      setTimeout(() => syncSession(session), 0);
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [syncSession]);
+
+  const login = useCallback(async (email, password) => {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: String(email).trim(),
+      password,
+    });
+    if (error) {
+      if (error.code === "email_not_confirmed") {
+        return {
+          ok: false,
+          error: "Please confirm your email address using the link we sent before signing in.",
+        };
+      }
+      return { ok: false, error: error.code === "invalid_credentials" ? INVALID_LOGIN : error.message };
     }
-  }, [user, restored]);
 
-  const login = useCallback(
-    (email, password) => {
-      const account = users.find((u) => normalize(u.email) === normalize(email));
-      if (!account || account.password !== password) {
-        return { ok: false, error: "Incorrect email address or password. Please try again." };
-      }
-      if (account.status === ACCOUNT_STATUS.pending) {
-        return {
-          ok: false,
-          status: account.status,
-          error:
-            "Your resident account is still pending verification. The barangay office will review your registration before you can sign in.",
-        };
-      }
-      if (account.status === ACCOUNT_STATUS.rejected) {
-        return {
-          ok: false,
-          status: account.status,
-          error:
-            "Your resident registration was rejected. Please visit the Barangay 902 office to update your submitted requirements.",
-        };
-      }
-      setUser(account);
-      return { ok: true, role: "resident" };
-    },
-    [users],
-  );
-
-  const register = useCallback(
-    (data) => {
-      if (users.some((u) => normalize(u.email) === normalize(data.email))) {
-        return { ok: false, error: "This email is already registered." };
-      }
-      const newUser = {
-        ...data,
-        id: `u${Date.now().toString(36)}`,
-        email: String(data.email).trim(),
-        status: ACCOUNT_STATUS.pending,
-      };
-      setUsers((prev) => [...prev, newUser]);
-      saveUser(newUser);
-      return { ok: true, user: newUser };
-    },
-    [users, saveUser],
-  );
-
-  // Mock password recovery — nothing is emailed.
-  const requestPasswordReset = useCallback(
-    (email) => {
-      const account = users.find((u) => normalize(u.email) === normalize(email));
-      if (!account) return { ok: false, error: "No account matches that email address." };
+    let profile = null;
+    try {
+      profile = await fetchProfile(data.user.id);
+    } catch {
+      /* handled below */
+    }
+    if (!profile) {
+      await supabase.auth.signOut();
       return {
-        ok: true,
-        code: `RESET-${account.id.toUpperCase()}-902`,
+        ok: false,
+        error: "Your account profile could not be loaded. Please contact the Barangay 902 office.",
       };
-    },
-    [users],
-  );
+    }
+    // Only residents go through verification; staff and admin accounts are created by the office.
+    if (profile.role === "resident" && profile.verification_status !== "verified") {
+      await supabase.auth.signOut();
+      const status = ACCOUNT_STATUS[profile.verification_status];
+      return {
+        ok: false,
+        status,
+        error:
+          profile.verification_status === "rejected"
+            ? "Your resident registration was rejected. Please visit the Barangay 902 office to update your submitted requirements."
+            : "Your resident account is still pending verification. The barangay office will review your registration before you can sign in.",
+      };
+    }
+    setUser(toUser(profile));
+    return { ok: true, role: profile.role };
+  }, []);
+
+  // handle_new_user() builds the profiles row from these raw_user_meta_data keys.
+  const register = useCallback(async (data) => {
+    const { data: result, error } = await supabase.auth.signUp({
+      email: String(data.email).trim(),
+      password: data.password,
+      options: {
+        data: {
+          full_name: data.fullName,
+          date_of_birth: data.birthday,
+          address: data.address,
+          // Not collected at signup; staff set it during verification (later stage).
+          resident_since: null,
+          contact_number: data.contact,
+        },
+      },
+    });
+    if (error) {
+      return {
+        ok: false,
+        error: error.code === "user_already_exists" ? "This email is already registered." : error.message,
+      };
+    }
+    // With email confirmation on, Supabase hides duplicates by returning a user with no identities.
+    if (result.user && result.user.identities?.length === 0) {
+      return { ok: false, error: "This email is already registered." };
+    }
+    // New residents stay signed out until the barangay office verifies them.
+    if (result.session) await supabase.auth.signOut();
+    return { ok: true, user: result.user };
+  }, []);
+
+  // Password reset is handled in person at the barangay office for now; nothing is emailed.
+  const requestPasswordReset = useCallback(() => ({ ok: true }), []);
 
   const setUserStatus = useCallback((email, status) => {
     setUsers((prev) =>
@@ -319,8 +344,10 @@ export function AppProvider({ children }) {
     );
   }, [saveUser]);
 
-  const quickLogin = useCallback((account) => setUser(account), []);
-  const logout = useCallback(() => setUser(null), []);
+  const logout = useCallback(async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+  }, []);
 
   const updateProfile = useCallback((data) => {
     setUser((prev) => ({ ...prev, ...data }));
@@ -381,7 +408,6 @@ export function AppProvider({ children }) {
       register,
       requestPasswordReset,
       setUserStatus,
-      quickLogin,
       logout,
       updateProfile,
       addReport,
@@ -400,7 +426,6 @@ export function AppProvider({ children }) {
       register,
       requestPasswordReset,
       setUserStatus,
-      quickLogin,
       logout,
       updateProfile,
       addReport,

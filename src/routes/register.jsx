@@ -185,7 +185,7 @@ function Register() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     if (step < STEPS.length) {
       goNext();
@@ -201,7 +201,7 @@ function Register() {
       return;
     }
 
-    const result = register({
+    const result = await register({
       fullName: form.fullName.trim(),
       birthday: form.birthday,
       sex: form.sex,

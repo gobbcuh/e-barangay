@@ -19,7 +19,6 @@ import heroImage from "@/assets/barangay-community-hero.jpg";
 import logo from "@/assets/barangay-logo.png";
 import { useApp } from "@/lib/barangay-store";
 import { Reveal } from "@/components/Reveal";
-import { useAdmin, ADMIN_EMAIL } from "@/lib/admin-store";
 import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -191,7 +190,6 @@ const publicCards = [
 function HomePage() {
   const navigate = useNavigate();
   const { login, requestPasswordReset } = useApp();
-  const { loginAdmin } = useAdmin();
   const [menuOpen, setMenuOpen] = useState(false);
   const [showAllOfficials, setShowAllOfficials] = useState(false);
   const [email, setEmail] = useState("");
@@ -220,7 +218,7 @@ function HomePage() {
       );
     }
   }, [searchStr]);
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setMessage("");
     setError("");
@@ -228,19 +226,15 @@ function HomePage() {
       setError("Please enter your email address and password.");
       return;
     }
-    // One shared form: the entered account decides which portal opens.
-    if (email.trim().toLowerCase() === ADMIN_EMAIL) {
-      if (!loginAdmin(email, password)) {
-        setError("Incorrect email address or password. Please try again.");
-        return;
-      }
-      setMessage("Signed in. Opening the admin portal…");
-      navigate({ to: "/admin" });
-      return;
-    }
-    const result = login(email, password);
+    const result = await login(email, password);
     if (!result.ok) {
       setError(result.error ?? "Incorrect email address or password. Please try again.");
+      return;
+    }
+    // One shared form: the account's profiles.role decides which portal opens.
+    if (result.role === "staff" || result.role === "admin") {
+      setMessage("Signed in. Opening the admin portal…");
+      navigate({ to: "/admin" });
       return;
     }
     setMessage("Signed in. Opening the resident portal…");
@@ -256,7 +250,7 @@ function HomePage() {
       return;
     }
     setForgotMessage(
-      `Prototype only — no email is sent. Your temporary reset reference is ${result.code}. Please visit the Barangay 902 office to complete the reset.`,
+      "Online password reset is not available yet. Please visit the Barangay 902 office with a valid ID to reset your password.",
     );
   }
   function showUiNotice(action) {
