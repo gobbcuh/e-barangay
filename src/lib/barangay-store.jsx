@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { BROADCASTS_KEY, readBroadcasts } from "@/lib/broadcasts";
 import { supabase } from "@/supabaseClient";
+import { BUCKETS, uploadSignature, uploadFile } from "@/lib/storage";
 
 const AppContext = createContext(null);
 
@@ -81,6 +82,24 @@ const ANNOUNCEMENTS = [
 const SUBMISSIONS_KEY = "eb902-submissions";
 const pad = (n) => String(n).padStart(4, "0");
 const today = () => new Date().toISOString().slice(0, 10);
+
+// document_requests has no resident-info columns of its own (name, birthday,
+// address, contact live on profiles) — those stay client-side for the
+// receipt/signature only and are never written to this table.
+function toRequest(row) {
+  return {
+    id: row.reference_number,
+    rawId: row.id,
+    type: row.document_types?.name ?? "",
+    fee: row.document_types?.fee ?? null,
+    purpose: row.purpose,
+    isForMinor: row.is_for_minor,
+    minorName: row.minor_name,
+    status: row.status,
+    decisionReason: row.decision_reason,
+    date: row.submitted_at?.slice(0, 10),
+  };
+}
 const normalize = (value) =>
   String(value ?? "")
     .trim()
@@ -93,6 +112,8 @@ export function AppProvider({ children }) {
   const [allRequests, setAllRequests] = useState(INITIAL_REQUESTS);
   const [seq, setSeq] = useState(40);
   const [restored, setRestored] = useState(false);
+  const [documentTypes, setDocumentTypes] = useState([]);
+  const [myRequests, setMyRequests] = useState([]);
   // Announcements published by the admin, received from any tab via localStorage.
   const [broadcasts, setBroadcasts] = useState(() => readBroadcasts());
 
@@ -213,6 +234,48 @@ export function AppProvider({ children }) {
       /* storage unavailable */
     }
   }, []);
+
+  // Document types drive the request form (name, required proofs, fee,
+  // validity) — fetched once, not resident-specific.
+  useEffect(() => {
+    let active = true;
+    supabase
+      .from("document_types")
+      .select("*")
+      .order("name")
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          console.error("Failed to load document types", error);
+          return;
+        }
+        setDocumentTypes(data ?? []);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const fetchMyRequests = useCallback(async (residentId) => {
+    if (!residentId) {
+      setMyRequests([]);
+      return;
+    }
+    const { data, error } = await supabase
+      .from("document_requests")
+      .select("*, document_types(name, fee)")
+      .eq("resident_id", residentId)
+      .order("submitted_at", { ascending: false });
+    if (error) {
+      console.error("Failed to load document requests", error);
+      return;
+    }
+    setMyRequests((data ?? []).map(toRequest));
+  }, []);
+
+  useEffect(() => {
+    fetchMyRequests(user?.id);
+  }, [user?.id, fetchMyRequests]);
 
   // Each sync bumps this; a profile fetch that finishes after a newer auth event is dropped.
   const syncSeq = useRef(0);
@@ -373,26 +436,77 @@ export function AppProvider({ children }) {
     [seq, user, saveSubmission],
   );
 
+  // data: { documentTypeId, purpose, signature, isForMinor, minorName, proofFiles }
+  // signature is the SignaturePad data URL; proofFiles is a FileList/array,
+  // each matched to document_types.required_proofs — both get uploaded to
+  // Storage, never written inline as base64 (see CLAUDE.md "File handling").
   const addRequest = useCallback(
-    (data) => {
-      const id = `DOC-2026-${pad(seq + 200)}`;
+    async (data) => {
+      if (!user) throw new Error("You must be signed in to submit a request.");
+      const referenceNumber = `DOC-2026-${pad(seq + 200)}`;
+      const signaturePath = await uploadSignature(BUCKETS.signatures, user.id, data.signature);
+
+      let insertResult = await supabase
+        .from("document_requests")
+        .insert({
+          reference_number: referenceNumber,
+          resident_id: user.id,
+          document_type_id: data.documentTypeId,
+          purpose: data.purpose,
+          is_for_minor: Boolean(data.isForMinor),
+          minor_name: data.isForMinor ? data.minorName : null,
+          signature_path: signaturePath,
+        })
+        .select("*, document_types(name, fee)")
+        .single();
+
+      // Unique reference_number collision is rare but possible — retry once.
+      if (insertResult.error?.code === "23505") {
+        insertResult = await supabase
+          .from("document_requests")
+          .insert({
+            reference_number: `DOC-2026-${pad(seq + 200)}-${Date.now().toString(36).slice(-4)}`,
+            resident_id: user.id,
+            document_type_id: data.documentTypeId,
+            purpose: data.purpose,
+            is_for_minor: Boolean(data.isForMinor),
+            minor_name: data.isForMinor ? data.minorName : null,
+            signature_path: signaturePath,
+          })
+          .select("*, document_types(name, fee)")
+          .single();
+      }
+      if (insertResult.error) throw insertResult.error;
+      const row = insertResult.data;
+
+      const proofFiles = Array.from(data.proofFiles ?? []);
+      if (proofFiles.length) {
+        const proofRows = [];
+        for (const file of proofFiles) {
+          const filePath = await uploadFile(BUCKETS.proofs, user.id, file);
+          proofRows.push({
+            document_request_id: row.id,
+            file_path: filePath,
+            proof_type: file.name,
+          });
+        }
+        const { error: proofsError } = await supabase.from("proofs").insert(proofRows);
+        if (proofsError) console.error("Failed to save proof records", proofsError);
+      }
+
       setSeq((s) => s + 1);
-      const req = { ...data, id, userId: user?.id ?? null, date: today(), status: "Pending" };
-      setAllRequests((prev) => [req, ...prev]);
-      saveSubmission("requests", req, seq + 1);
+      const req = toRequest(row);
+      setMyRequests((prev) => [req, ...prev]);
       return req;
     },
-    [seq, user, saveSubmission],
+    [seq, user],
   );
 
   const reports = useMemo(
     () => (user ? allReports.filter((r) => r.userId === user.id) : []),
     [allReports, user],
   );
-  const requests = useMemo(
-    () => (user ? allRequests.filter((r) => r.userId === user.id) : []),
-    [allRequests, user],
-  );
+  const requests = myRequests;
 
   const value = useMemo(
     () => ({
@@ -403,6 +517,7 @@ export function AppProvider({ children }) {
       requests,
       allReports,
       allRequests,
+      documentTypes,
       announcements,
       login,
       register,
@@ -421,6 +536,7 @@ export function AppProvider({ children }) {
       requests,
       allReports,
       allRequests,
+      documentTypes,
       announcements,
       login,
       register,

@@ -49,46 +49,15 @@ export const Route = createFileRoute("/request-document")({
   component: RequestDocument,
 });
 
-const DOC_INFO = {
-  "Barangay Clearance": {
-    description:
-      "General clearance certifying that the resident has no derogatory record on file with Barangay 902, Zone 100, District 6, Maynila.",
-    requirements: [
-      "Valid government-issued ID",
-      "Proof of residency (6 months)",
-      "Community tax certificate (cedula)",
-    ],
-    processing: "2 working days",
-    fee: "PHP 50.00",
-  },
-  "Barangay Certificate": {
-    description:
-      "Certifies a specific fact about the resident, such as good moral character or first-time job seeker status.",
-    requirements: ["Valid government-issued ID", "Proof of residency"],
-    processing: "1 working day",
-    fee: "PHP 40.00",
-  },
-  "Certificate of Residency": {
-    description:
-      "Certifies that the applicant is a bona fide resident of Barangay 902, Zone 100, District 6, Maynila.",
-    requirements: ["Valid government-issued ID", "Latest utility bill or lease contract"],
-    processing: "1 working day",
-    fee: "PHP 40.00",
-  },
-  "Certificate of Indigency": {
-    description:
-      "Issued to qualified low-income residents for medical, educational, burial, or legal assistance.",
-    requirements: [
-      "Valid government-issued ID",
-      "Barangay social worker interview",
-      "Proof of income or certification of no income",
-    ],
-    processing: "1 working day",
-    fee: "Free of charge",
-  },
-};
+// document_types.required_proofs is a free-text field (e.g. "Valid ID,
+// Proof of residency") — split it for display as a checklist.
+const splitProofs = (value) =>
+  String(value ?? "")
+    .split(/[,;\n]/)
+    .map((p) => p.trim())
+    .filter(Boolean);
 
-const DOCS = Object.keys(DOC_INFO);
+const formatFee = (fee) => (Number(fee) > 0 ? `PHP ${Number(fee).toFixed(2)}` : "Free of charge");
 
 function SectionCard({ step, title, description, icon: Icon, children, action }) {
   return (
@@ -209,7 +178,7 @@ function SummaryRow({ label, value }) {
 }
 
 function RequestDocument() {
-  const { user, addRequest } = useApp();
+  const { user, addRequest, documentTypes } = useApp();
   const [form, setForm] = useState({
     type: "",
     purpose: "",
@@ -217,18 +186,22 @@ function RequestDocument() {
     birthday: user.birthday ?? "",
     address: user.address,
     contact: user.contact,
+    isForMinor: false,
+    minorName: "",
   });
   const [editingResident, setEditingResident] = useState(false);
   const [signature, setSignature] = useState(null);
+  const [proofFiles, setProofFiles] = useState([]);
   const [confirmed, setConfirmed] = useState(false);
   const [errors, setErrors] = useState({});
   const [submitted, setSubmitted] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  const info = DOC_INFO[form.type];
+  const info = documentTypes.find((d) => d.id === form.type);
   const age = calculateAge(form.birthday);
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     const next = {};
     if (!form.type) next.type = "Please select a document type.";
@@ -237,12 +210,28 @@ function RequestDocument() {
     if (!form.birthday) next.birthday = "Birthday is required.";
     if (!form.address.trim()) next.address = "Address is required.";
     if (!form.contact.trim()) next.contact = "Contact information is required.";
+    if (form.isForMinor && !form.minorName.trim())
+      next.minorName = "Please provide the minor's full name.";
     if (!signature) next.signature = "Your digital signature is required.";
     if (!confirmed) next.confirmed = "Please confirm that your information is correct.";
     setErrors(next);
     if (Object.keys(next).length) return;
-    const created = addRequest({ ...form, age, signature });
-    setSubmitted({ ...created, signature });
+    setSubmitting(true);
+    try {
+      const created = await addRequest({
+        documentTypeId: form.type,
+        purpose: form.purpose,
+        isForMinor: form.isForMinor,
+        minorName: form.minorName,
+        signature,
+        proofFiles,
+      });
+      setSubmitted({ ...created, name: form.name, signature });
+    } catch (err) {
+      setErrors({ submit: err.message ?? "Something went wrong. Please try again." });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (submitted) {
@@ -280,9 +269,8 @@ function RequestDocument() {
               <ClipboardCheck className="mx-auto h-4 w-4 text-secondary" />
               <p className="mt-2 text-xs text-muted-foreground">Status</p>
               <div className="mt-1">
-                <StatusBadge status="Pending" />
+                <StatusBadge status={submitted.status} />
               </div>
-              <p className="mt-1 text-xs font-semibold text-foreground">Pending Review</p>
             </div>
           </div>
 
@@ -308,8 +296,11 @@ function RequestDocument() {
                   birthday: user.birthday ?? "",
                   address: user.address,
                   contact: user.contact,
+                  isForMinor: false,
+                  minorName: "",
                 });
                 setSignature(null);
+                setProofFiles([]);
                 setConfirmed(false);
                 setErrors({});
               }}
@@ -341,9 +332,9 @@ function RequestDocument() {
             <Field label="Document Type" error={errors.type}>
               <Select value={form.type} onChange={set("type")}>
                 <option value="">Select a document</option>
-                {DOCS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
+                {documentTypes.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
                   </option>
                 ))}
               </Select>
@@ -360,29 +351,17 @@ function RequestDocument() {
               <div className="overflow-hidden rounded-2xl border border-secondary/30 bg-secondary/5">
                 <div className="flex flex-wrap items-center gap-2 border-b border-secondary/20 bg-secondary/10 px-4 py-3">
                   <Info className="h-4 w-4 text-secondary" />
-                  <p className="text-sm font-bold text-foreground">{form.type}</p>
-                  <span className="ml-auto rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-semibold text-warning">
-                    Sample information only
-                  </span>
+                  <p className="text-sm font-bold text-foreground">{info.name}</p>
                 </div>
 
                 <div className="space-y-4 p-4">
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      About this document
-                    </p>
-                    <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                      {info.description}
-                    </p>
-                  </div>
-
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="rounded-xl border border-border bg-card p-3.5">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        Requirements to bring
+                        Proofs to bring
                       </p>
                       <ul className="mt-2 space-y-2">
-                        {info.requirements.map((r, index) => (
+                        {splitProofs(info.required_proofs).map((r, index) => (
                           <li key={r} className="flex items-start gap-2 text-sm text-foreground">
                             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-accent-foreground">
                               {index + 1}
@@ -399,14 +378,10 @@ function RequestDocument() {
                       </p>
                       <dl className="mt-2 divide-y divide-border">
                         <div className="flex items-center justify-between gap-3 py-2">
-                          <dt className="text-sm text-muted-foreground">Processing time</dt>
-                          <dd className="text-sm font-semibold text-foreground">
-                            {info.processing}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-3 py-2">
                           <dt className="text-sm text-muted-foreground">Fee</dt>
-                          <dd className="text-sm font-semibold text-foreground">{info.fee}</dd>
+                          <dd className="text-sm font-semibold text-foreground">
+                            {formatFee(info.fee)}
+                          </dd>
                         </div>
                         <div className="flex items-center justify-between gap-3 py-2">
                           <dt className="text-sm text-muted-foreground">Where to claim</dt>
@@ -417,20 +392,61 @@ function RequestDocument() {
                         <div className="flex items-center justify-between gap-3 py-2">
                           <dt className="text-sm text-muted-foreground">Validity</dt>
                           <dd className="text-right text-sm font-semibold text-foreground">
-                            1 year from issuance
+                            {info.validity_days} days from issuance
                           </dd>
                         </div>
+                        {info.minimum_residency_months ? (
+                          <div className="flex items-center justify-between gap-3 py-2">
+                            <dt className="text-sm text-muted-foreground">Minimum residency</dt>
+                            <dd className="text-right text-sm font-semibold text-foreground">
+                              {info.minimum_residency_months} months
+                            </dd>
+                          </div>
+                        ) : null}
                       </dl>
                     </div>
+                  </div>
+
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Upload proofs (optional)
+                    </p>
+                    <input
+                      type="file"
+                      multiple
+                      onChange={(e) => setProofFiles(Array.from(e.target.files ?? []))}
+                      className="mt-2 block w-full text-sm text-muted-foreground"
+                    />
+                    {proofFiles.length ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {proofFiles.length} file{proofFiles.length > 1 ? "s" : ""} selected.
+                      </p>
+                    ) : null}
                   </div>
                 </div>
               </div>
             ) : (
               <p className="rounded-2xl border border-dashed border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-                Select a document type to view its description, requirements, and processing
-                information.
+                Select a document type to view its proof requirements and fee.
               </p>
             )}
+
+            <label className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5">
+              <input
+                type="checkbox"
+                checked={form.isForMinor}
+                onChange={(e) => setForm({ ...form, isForMinor: e.target.checked })}
+                className="mt-0.5 h-4 w-4 accent-[oklch(0.45_0.14_255)]"
+              />
+              <span className="text-sm text-foreground">
+                This request is being filed on behalf of a minor.
+              </span>
+            </label>
+            {form.isForMinor ? (
+              <Field label="Minor's Complete Name" error={errors.minorName}>
+                <Input value={form.minorName} onChange={set("minorName")} />
+              </Field>
+            ) : null}
           </div>
         </SectionCard>
 
@@ -503,7 +519,7 @@ function RequestDocument() {
               Request Summary
             </p>
             <dl className="mt-1 divide-y divide-border">
-              <SummaryRow label="Document Type" value={form.type} />
+              <SummaryRow label="Document Type" value={info?.name} />
               <SummaryRow label="Purpose of Request" value={form.purpose} />
               <SummaryRow label="Complete Name" value={form.name} />
               <SummaryRow label="Birthday / Date of Birth" value={formatBirthday(form.birthday)} />
@@ -557,13 +573,16 @@ function RequestDocument() {
           {errors.confirmed ? (
             <p className="mt-1 text-xs text-destructive">{errors.confirmed}</p>
           ) : null}
+          {errors.submit ? (
+            <p className="mt-1 text-xs text-destructive">{errors.submit}</p>
+          ) : null}
 
           <Button
             type="submit"
             className="mt-5 w-full sm:w-auto"
-            disabled={!signature || !confirmed}
+            disabled={!signature || !confirmed || submitting}
           >
-            <Send className="h-4 w-4" /> Submit Request
+            <Send className="h-4 w-4" /> {submitting ? "Submitting…" : "Submit Request"}
           </Button>
         </SectionCard>
       </form>

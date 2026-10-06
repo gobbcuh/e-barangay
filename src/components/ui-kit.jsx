@@ -71,6 +71,7 @@ export function Select(props) {
 
 const statusStyles = {
   Pending: "bg-warning/15 text-warning",
+  Submitted: "bg-warning/15 text-warning",
   "Pending Review": "bg-warning/15 text-warning",
   "Under Review": "bg-secondary/15 text-secondary",
   "In Progress": "bg-secondary/15 text-secondary",
