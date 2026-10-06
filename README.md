@@ -1,64 +1,58 @@
-# E-Barangay
+# Barangay Docs Pro
 
-A web-based barangay management and community service system. Verified residents can request barangay documents (Certificate of Residency, Barangay Clearance, Certificate of Indigency) and track them online; barangay staff review requests, generate certificates, and publish announcements.
+Improve the Admin > Document Requests page.
 
-Built for CCSFEN1L (Introduction to Software Engineering), National University.
+Add a document template system where the admin can select a document type and preview a sample printable template.
 
-## Team — DevCore
+Include sample templates for:
 
-| Name | Role |
-|---|---|
-| Jasmin Lorino | Project Manager / Backend Developer |
-| Queen Maegan Pedido | Requirements & Business Analyst |
-| Denise Nikolai Reyes | Documentation Lead / Frontend Developer |
-| Eunice Raven Rotao | UI/UX Designer / Frontend Developer |
-| Hans Curt Austin Santos | Backend Developer / QA-Testing Engineer |
+- Barangay Certificate
 
-## Tech Stack
+- Barangay Clearance
 
-- **Frontend:** React (via Vite)
-- **Backend + Database:** Supabase (Postgres, Auth, Storage), with Row-Level Security and database-level triggers enforcing key business rules
-- **Linter:** Oxlint
-- **Version Control:** Git + GitHub
+- Certificate of Residency
 
-## Getting Started
+- Certificate of Indigency
 
-1. Clone the repo and install dependencies:
-   ```
-   git clone <repo-url>
-   cd e-barangay
-   npm install
-   ```
-2. Create a `.env` file in the project root (get the values from Jasmin — never commit this file, it's already covered by `.gitignore`):
-   ```
-   VITE_SUPABASE_URL=your-project-url
-   VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
-   ```
-3. Run the dev server:
-   ```
-   npm run dev
-   ```
+- Other Barangay Documents
 
-## Database
+When an admin opens a request, show the resident's submitted information and automatically place the information into the selected document template.
 
-The schema (`profiles`, `document_types`, `document_requests`, `proofs`, `certificates`, `announcements`, `audit_log`) lives in Supabase, not in this repo directly. Row-Level Security restricts each table to the roles that should access it, and database triggers enforce rules like minimum residency period and certificate validity. Full schema SQL and test evidence are tracked in the team's Notion Hub.
+Add:
 
-## Project Structure
+- Document Preview
+
+- Edit Details
+
+- Generate Document
+
+- Print Document
+
+- Download/Save as PDF UI
+
+- Mark as Ready for Pickup
+
+Use sample/template content only for now. The actual Barangay 902 document format will be added after it is officially provided by the barangay.
+
+Keep the templates professional and consistent with the Barangay 902 design. Use mock data and React state only.
+
+This project was built with [Lovable](https://lovable.dev).
+
+## Build with Lovable
+
+Continue developing this project in the [Lovable editor](https://lovable.dev/projects/70837268-2f09-48b7-88a1-b0e899c2bb60).
+
+- **Ship faster**: describe what you want to build and Lovable handles the code.
+- **Stay in sync**: every change made in Lovable is committed straight to this repository.
+- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+
+## Development
+
+Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+
+```sh
+git clone <this-repository-url>
+cd <repository-name>
+npm i
+npm run dev
 ```
-src/
-├── main.jsx
-├── App.jsx
-├── supabaseClient.js   → Supabase connection/config
-├── components/         → reusable UI pieces
-├── pages/               → one component per screen
-└── styles/               → CSS files
-```
-
-## Branching
-
-- `main` — always stable, demo-ready
-- `feature/short-description` — one branch per feature, merged via Pull Request
-
-## Documentation
-
-Full requirements, diagrams, and project tracking are maintained in the team's Notion Hub and Google Drive.
