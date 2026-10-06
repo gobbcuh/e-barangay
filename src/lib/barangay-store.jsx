@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { BROADCASTS_KEY, readBroadcasts } from "@/lib/broadcasts";
 import { supabase } from "@/supabaseClient";
-import { BUCKETS, uploadSignature, uploadFile } from "@/lib/storage";
+import { BUCKETS, uploadSignature, uploadDataUrl, uploadFile, getSignedUrl } from "@/lib/storage";
 
 const AppContext = createContext(null);
 
@@ -100,6 +100,34 @@ function toRequest(row) {
     date: row.submitted_at?.slice(0, 10),
   };
 }
+
+// problem_reports has no `title` column — the form's title is folded into
+// `description` on write (see addReport) and split back out here for display.
+function splitTitle(description) {
+  const [first, ...rest] = String(description ?? "").split("\n\n");
+  return rest.length ? { title: first, body: rest.join("\n\n") } : { title: "", body: first };
+}
+
+// photo_path/signature_path point at private Storage objects, so `photo`
+// here is a short-lived signed URL (good for an hour), not the raw path.
+function toReport(row, photoUrl) {
+  const { title, body } = splitTitle(row.description);
+  return {
+    id: `RPT-${row.id.slice(0, 8).toUpperCase()}`,
+    rawId: row.id,
+    type: row.type,
+    title,
+    description: body,
+    observedOn: row.observed_on,
+    landmark: row.landmark,
+    location: row.location,
+    photo: photoUrl,
+    status: row.status,
+    priority: row.priority,
+    remarks: row.remarks,
+    date: row.submitted_at?.slice(0, 10),
+  };
+}
 const normalize = (value) =>
   String(value ?? "")
     .trim()
@@ -114,6 +142,7 @@ export function AppProvider({ children }) {
   const [restored, setRestored] = useState(false);
   const [documentTypes, setDocumentTypes] = useState([]);
   const [myRequests, setMyRequests] = useState([]);
+  const [myReports, setMyReports] = useState([]);
   // Announcements published by the admin, received from any tab via localStorage.
   const [broadcasts, setBroadcasts] = useState(() => readBroadcasts());
 
@@ -277,6 +306,33 @@ export function AppProvider({ children }) {
     fetchMyRequests(user?.id);
   }, [user?.id, fetchMyRequests]);
 
+  const fetchMyReports = useCallback(async (residentId) => {
+    if (!residentId) {
+      setMyReports([]);
+      return;
+    }
+    const { data, error } = await supabase
+      .from("problem_reports")
+      .select("*")
+      .eq("resident_id", residentId)
+      .order("submitted_at", { ascending: false });
+    if (error) {
+      console.error("Failed to load problem reports", error);
+      return;
+    }
+    const withPhotos = await Promise.all(
+      (data ?? []).map(async (row) => {
+        const photoUrl = row.photo_path ? await getSignedUrl(BUCKETS.photos, row.photo_path) : null;
+        return toReport(row, photoUrl);
+      }),
+    );
+    setMyReports(withPhotos);
+  }, []);
+
+  useEffect(() => {
+    fetchMyReports(user?.id);
+  }, [user?.id, fetchMyReports]);
+
   // Each sync bumps this; a profile fetch that finishes after a newer auth event is dropped.
   const syncSeq = useRef(0);
   const syncSession = useCallback(async (session) => {
@@ -417,23 +473,42 @@ export function AppProvider({ children }) {
     setUsers((prev) => prev.map((u) => (u.id === data.id ? { ...u, ...data } : u)));
   }, []);
 
+  // data: { type, title, description, observedOn, priority, location,
+  // landmark, photo, signature }. photo/signature are data URLs from the
+  // form; problem_reports has no `title` column, so it's folded into
+  // description on the way in and split back out by toReport on the way out.
   const addReport = useCallback(
-    (data) => {
-      const id = `RPT-2026-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    async (data) => {
+      if (!user) throw new Error("You must be signed in to submit a report.");
+      const signaturePath = await uploadSignature(BUCKETS.signatures, user.id, data.signature);
+      const photoPath = data.photo
+        ? await uploadDataUrl(BUCKETS.photos, user.id, data.photo, "photo")
+        : null;
+
+      const { data: row, error } = await supabase
+        .from("problem_reports")
+        .insert({
+          resident_id: user.id,
+          type: data.type,
+          description: data.title ? `${data.title}\n\n${data.description}` : data.description,
+          observed_on: data.observedOn,
+          landmark: data.landmark,
+          location: data.location,
+          priority: data.priority,
+          photo_path: photoPath,
+          signature_path: signaturePath,
+        })
+        .select("*")
+        .single();
+      if (error) throw error;
+
       setSeq((s) => s + 1);
-      const report = {
-        ...data,
-        id,
-        userId: user?.id ?? null,
-        name: data.name ?? user?.fullName ?? "",
-        date: today(),
-        status: "Pending Review",
-      };
-      setAllReports((prev) => [report, ...prev]);
-      saveSubmission("reports", report, seq + 1);
+      const photoUrl = photoPath ? await getSignedUrl(BUCKETS.photos, photoPath) : null;
+      const report = toReport(row, photoUrl);
+      setMyReports((prev) => [report, ...prev]);
       return report;
     },
-    [seq, user, saveSubmission],
+    [seq, user],
   );
 
   // data: { documentTypeId, purpose, signature, isForMinor, minorName, proofFiles }
@@ -502,11 +577,8 @@ export function AppProvider({ children }) {
     [seq, user],
   );
 
-  const reports = useMemo(
-    () => (user ? allReports.filter((r) => r.userId === user.id) : []),
-    [allReports, user],
-  );
   const requests = myRequests;
+  const reports = myReports;
 
   const value = useMemo(
     () => ({

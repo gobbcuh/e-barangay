@@ -292,6 +292,7 @@ function ReportPage() {
   const [step, setStep] = useState(1);
   const [furthest, setFurthest] = useState(1);
   const [submitted, setSubmitted] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const set = (k) => (e) => {
     const { value } = e.target;
@@ -370,7 +371,7 @@ function ReportPage() {
     goTo(step + 1);
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     if (!validateStep1()) return goTo(1);
     if (!validateStep2()) return goTo(2);
@@ -380,15 +381,27 @@ function ReportPage() {
     setErrors(next2);
     if (Object.keys(next2).length) return;
 
-    const report = addReport({
-      ...form,
-      location: fullLocation,
-      photo,
-      signature,
-      confirmation: "Resident confirmed that all information provided is accurate.",
-    });
-    setSubmitted(report);
-    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+    setSubmitting(true);
+    try {
+      const report = await addReport({
+        type: form.type,
+        title: form.title,
+        description: form.description,
+        observedOn: form.observedOn,
+        priority: form.priority,
+        landmark: form.landmark,
+        location: fullLocation,
+        photo,
+        signature,
+      });
+      setSubmitted(report);
+      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      setErrors({ submit: err.message ?? "Something went wrong. Please try again." });
+      goTo(4);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const resetAll = () => {
@@ -446,7 +459,7 @@ function ReportPage() {
               <span className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Info className="h-4 w-4" /> Status
               </span>
-              <StatusBadge status="Pending Review" />
+              <StatusBadge status={submitted.status} />
             </div>
           </div>
 
@@ -838,12 +851,16 @@ function ReportPage() {
                 Review”. You can track updates under My Reports.
               </p>
 
+              {errors.submit ? (
+                <p className="text-xs text-destructive">{errors.submit}</p>
+              ) : null}
+
               <div className="flex flex-wrap justify-between gap-3">
                 <Button type="button" variant="outline" onClick={() => goTo(3)}>
                   <ArrowLeft className="h-4 w-4" /> Back to Review
                 </Button>
-                <Button type="submit" disabled={!signature || !confirmed}>
-                  <Send className="h-4 w-4" /> Submit Report
+                <Button type="submit" disabled={!signature || !confirmed || submitting}>
+                  <Send className="h-4 w-4" /> {submitting ? "Submitting…" : "Submit Report"}
                 </Button>
               </div>
             </div>

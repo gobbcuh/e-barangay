@@ -21,17 +21,35 @@ function dataUrlToBlob(dataUrl) {
   return new Blob([bytes], { type: mime });
 }
 
-// Uploads a signature-pad data URL and returns the storage path to save in
-// a `signature_path` column. Never put the data URL itself in the database.
-export async function uploadSignature(bucket, ownerId, dataUrl) {
+// Uploads any canvas/FileReader data URL (signature pad, photo preview) and
+// returns the storage path to save in a `signature_path`/`photo_path`
+// column. Never put the data URL itself in the database.
+export async function uploadDataUrl(bucket, ownerId, dataUrl, label = "file") {
   const blob = dataUrlToBlob(dataUrl);
-  const path = `${ownerId}/${Date.now()}-signature.png`;
+  const ext = blob.type.split("/")[1] || "png";
+  const path = `${ownerId}/${Date.now()}-${label}.${ext}`;
   const { error } = await supabase.storage.from(bucket).upload(path, blob, {
     contentType: blob.type,
     upsert: false,
   });
   if (error) throw error;
   return path;
+}
+
+// Back-compat name used by the signature-pad call sites.
+export const uploadSignature = (bucket, ownerId, dataUrl) =>
+  uploadDataUrl(bucket, ownerId, dataUrl, "signature");
+
+// Private buckets need a signed URL to display anything (an <img src>
+// can't read a private object directly). expiresIn is in seconds.
+export async function getSignedUrl(bucket, path, expiresIn = 3600) {
+  if (!path) return null;
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, expiresIn);
+  if (error) {
+    console.error(`Failed to sign ${bucket}/${path}`, error);
+    return null;
+  }
+  return data.signedUrl;
 }
 
 // Uploads an arbitrary File (proof document, report photo, etc.) and
