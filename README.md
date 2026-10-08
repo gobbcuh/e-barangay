@@ -1,58 +1,97 @@
-# Barangay Docs Pro
+# E-Barangay 902
 
-Improve the Admin > Document Requests page.
+Digital Barangay Management and Community Service System — a CCSFEN1L
+(Software Engineering 1) class project, National University Manila.
 
-Add a document template system where the admin can select a document type and preview a sample printable template.
+Residents request barangay documents (certificates, clearances) and file
+community problem reports online instead of in person. Staff/admin review,
+approve/reject, and manage announcements.
 
-Include sample templates for:
+**Team:** Jasmin (PM), Raven (frontend/design), Denise, Hans, Meg.
 
-- Barangay Certificate
+## Tech stack
 
-- Barangay Clearance
+- **Frontend:** React via [TanStack Start](https://tanstack.com/start) (file-based
+  routing, on top of Vite), Tailwind CSS, Radix UI / shadcn-style components.
+- **Backend:** [Supabase](https://supabase.com) — Postgres, Auth, Storage (private
+  buckets + signed URLs). No separate backend server; RLS policies and
+  triggers enforce business rules.
 
-- Certificate of Residency
+## Running it locally
 
-- Certificate of Indigency
-
-- Other Barangay Documents
-
-When an admin opens a request, show the resident's submitted information and automatically place the information into the selected document template.
-
-Add:
-
-- Document Preview
-
-- Edit Details
-
-- Generate Document
-
-- Print Document
-
-- Download/Save as PDF UI
-
-- Mark as Ready for Pickup
-
-Use sample/template content only for now. The actual Barangay 902 document format will be added after it is officially provided by the barangay.
-
-Keep the templates professional and consistent with the Barangay 902 design. Use mock data and React state only.
-
-This project was built with [Lovable](https://lovable.dev).
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/70837268-2f09-48b7-88a1-b0e899c2bb60).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+You need Node.js and npm.
 
 ```sh
 git clone <this-repository-url>
-cd <repository-name>
-npm i
+cd e-barangay
+npm install
+cp .env.example .env
+```
+
+Then open `.env` and fill in the two Supabase values (ask Jasmin for the
+project's real URL and publishable/anon key — these are secrets, so they're
+never committed to the repo):
+
+```
+VITE_SUPABASE_URL=
+VITE_SUPABASE_PUBLISHABLE_KEY=
+```
+
+Start the dev server:
+
+```sh
 npm run dev
 ```
+
+Other scripts: `npm run build` (production build), `npm run lint`, `npm run
+format`. There is no automated test suite yet — testing is manual.
+
+## Signing in
+
+There is **one shared sign-in form**, on the homepage (`/`). Everyone — resident,
+staff, or admin — logs in with the same email/password fields. After a
+successful sign-in, the app checks the account's `profiles.role` and routes
+accordingly:
+
+- `resident` → `/dashboard` (resident portal)
+- `staff` or `admin` → `/admin` (staff/admin portal)
+
+**New accounts created through `/register` are always residents** — there is
+no self-service staff signup by design (`handle_new_user()` hardcodes
+`role = 'resident'`). To test the staff/admin portal:
+
+1. Register a normal account through `/register` (or ask Jasmin for an
+   existing staff/admin test account's credentials).
+2. If you registered your own account, ask whoever has Supabase dashboard
+   access to flip that account's role, either in the Table Editor
+   (`profiles` table → your row → `role` → `staff` or `admin`) or via SQL:
+
+   ```sql
+   update profiles set role = 'staff' where email = 'your.email@example.com';
+   ```
+
+3. Sign back in (or just refresh if already signed in) — you'll land on
+   `/admin`.
+
+A resident account also needs `verification_status = 'verified'` before it
+can submit document requests or problem reports — staff approve this from
+the Resident Verification page in the admin portal.
+
+## Known gaps — flag anything odd, but these are expected for now
+
+- `/feedback`, `/admin/resident-feedback`, and `/admin/transaction-history`
+  are intentionally non-persistent: there's no `feedback` or
+  payments/transactions table in the real schema (they were part of the
+  original design mockup but out of scope). They won't crash, but nothing
+  you do on those pages is saved.
+- If you hit an error on the staff/admin document-requests or
+  problem-reports queue specifically (not elsewhere), it may be a Supabase
+  foreign-key naming mismatch we haven't verified live yet — screenshot the
+  error and flag it, don't assume it's expected.
+
+## Reporting issues
+
+Please flag anything that breaks, looks wrong, or doesn't make sense —
+that's exactly what this testing round is for. Project management, the
+Decision Log, and sprint status live in the team's Notion hub
+("CCSFEN1L | DevCore Hub"), not here.
