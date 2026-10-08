@@ -679,7 +679,7 @@ function ReportPage() {
                       Click to attach a photo
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      JPG or PNG up to 5MB — preview only, nothing is uploaded
+                      JPG or PNG up to 5MB
                     </span>
                     <input type="file" accept="image/*" className="hidden" onChange={onPhoto} />
                   </label>

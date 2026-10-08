@@ -32,10 +32,12 @@ export const Route = createFileRoute("/dashboard")({
 
 function Dashboard() {
   const { user, reports, requests, announcements } = useApp();
+  // document_requests.status enum: Submitted, Under review, Approved,
+  // Rejected, Ready for pickup, Released — match the real casing.
   const pending = requests.filter((request) =>
-    ["Pending", "Under Review", "Approved"].includes(request.status),
+    ["Submitted", "Under review", "Approved"].includes(request.status),
   ).length;
-  const ready = requests.filter((request) => request.status === "Ready for Pickup").length;
+  const ready = requests.filter((request) => request.status === "Ready for pickup").length;
   const stats = [
     { label: "Total Reports", value: reports.length, icon: ClipboardList },
     { label: "Pending Document Requests", value: pending, icon: Clock },
