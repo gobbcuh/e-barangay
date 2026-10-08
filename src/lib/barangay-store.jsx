@@ -1,5 +1,12 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { BROADCASTS_KEY, readBroadcasts } from "@/lib/broadcasts";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
 import { supabase } from "@/supabaseClient";
 import { BUCKETS, uploadSignature, uploadDataUrl, uploadFile, getSignedUrl } from "@/lib/storage";
 
@@ -36,48 +43,22 @@ function toUser(profile) {
   };
 }
 
-const INITIAL_REPORTS = [
-  
-];
+const INITIAL_REPORTS = [];
 
-const INITIAL_REQUESTS = [
-  
-];
+const INITIAL_REQUESTS = [];
 
-const ANNOUNCEMENTS = [
-  {
-    id: 1,
-    title: "Barangay Clean-Up Drive",
-    category: "Community Event",
-    date: "2026-09-20",
-    description:
-      "Join the monthly clean-up drive this Saturday, 6:00 AM at the Barangay Hall. Bring gloves and sacks. Snacks will be provided for all volunteers.",
-  },
-  {
-    id: 2,
-    title: "Community Meeting on Peace and Order",
-    category: "Meeting",
-    date: "2026-09-18",
-    description:
-      "All household representatives are invited to the assembly on September 25, 7:00 PM at the covered court to discuss the barangay watch schedule.",
-  },
-  {
-    id: 3,
-    title: "Schedule of Document Services",
-    category: "Services",
-    date: "2026-09-10",
-    description:
-      "Document releasing is available Monday to Friday, 8:00 AM to 5:00 PM. Requests filed after 4:00 PM will be processed the next working day.",
-  },
-  {
-    id: 4,
-    title: "Public Advisory: Water Interruption",
-    category: "Advisory",
-    date: "2026-09-05",
-    description:
-      "Scheduled water service interruption on September 22, 9:00 AM to 4:00 PM, affecting Road 1 to Road 4. Please store enough water in advance.",
-  },
-];
+// announcements has no `status` column — every row is published immediately
+// (see CLAUDE.md schema). `description` here is the real `body` column,
+// kept as `description` so the /announcements page needs no changes.
+function toAnnouncement(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category ?? "General",
+    description: row.body,
+    date: row.published_at?.slice(0, 10),
+  };
+}
 
 const SUBMISSIONS_KEY = "eb902-submissions";
 const pad = (n) => String(n).padStart(4, "0");
@@ -143,30 +124,28 @@ export function AppProvider({ children }) {
   const [documentTypes, setDocumentTypes] = useState([]);
   const [myRequests, setMyRequests] = useState([]);
   const [myReports, setMyReports] = useState([]);
-  // Announcements published by the admin, received from any tab via localStorage.
-  const [broadcasts, setBroadcasts] = useState(() => readBroadcasts());
+  const [announcements, setAnnouncements] = useState([]);
 
-  // Refresh published announcements when another tab posts one.
+  // Announcements are public — fetched once on load, same table the admin
+  // Announcements page writes to (see admin-store.jsx addAnnouncement).
   useEffect(() => {
-    const load = () => setBroadcasts(readBroadcasts());
-    const onStorage = (e) => {
-      if (e.key === BROADCASTS_KEY) load();
-    };
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("focus", load);
-    const timer = window.setInterval(load, 1000);
+    let active = true;
+    supabase
+      .from("announcements")
+      .select("*")
+      .order("published_at", { ascending: false })
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          console.error("Failed to load announcements", error);
+          return;
+        }
+        setAnnouncements((data ?? []).map(toAnnouncement));
+      });
     return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("focus", load);
-      window.clearInterval(timer);
+      active = false;
     };
   }, []);
-
-  // Newest admin-published announcements first, then the built-in ones.
-  const announcements = useMemo(
-    () => [...broadcasts.map((b) => ({ ...b, date: b.date ?? b.postedAt })), ...ANNOUNCEMENTS],
-    [broadcasts],
-  );
 
   // Share resident submissions between browser tabs so the admin is notified right away.
   useEffect(() => {
@@ -227,7 +206,9 @@ export function AppProvider({ children }) {
         requests: [],
         seq: 0,
       };
-      const others = (saved.users || []).filter((u) => normalize(u.email) !== normalize(account.email));
+      const others = (saved.users || []).filter(
+        (u) => normalize(u.email) !== normalize(account.email),
+      );
       saved.users = [...others, account];
       localStorage.setItem(SUBMISSIONS_KEY, JSON.stringify(saved));
     } catch {
@@ -250,7 +231,12 @@ export function AppProvider({ children }) {
         const strip = (list) => (list || []).map((i) => ({ ...i, photo: null, signature: null }));
         saved.reports = strip(saved.reports);
         saved.requests = strip(saved.requests);
-        if (saved[kind][0]) saved[kind][0] = { ...saved[kind][0], photo: item.photo ?? null, signature: item.signature ?? null };
+        if (saved[kind][0])
+          saved[kind][0] = {
+            ...saved[kind][0],
+            photo: item.photo ?? null,
+            signature: item.signature ?? null,
+          };
         try {
           localStorage.setItem(SUBMISSIONS_KEY, JSON.stringify(saved));
           return;
@@ -382,7 +368,10 @@ export function AppProvider({ children }) {
           error: "Please confirm your email address using the link we sent before signing in.",
         };
       }
-      return { ok: false, error: error.code === "invalid_credentials" ? INVALID_LOGIN : error.message };
+      return {
+        ok: false,
+        error: error.code === "invalid_credentials" ? INVALID_LOGIN : error.message,
+      };
     }
 
     let profile = null;
@@ -434,7 +423,10 @@ export function AppProvider({ children }) {
     if (error) {
       return {
         ok: false,
-        error: error.code === "user_already_exists" ? "This email is already registered." : error.message,
+        error:
+          error.code === "user_already_exists"
+            ? "This email is already registered."
+            : error.message,
       };
     }
     // With email confirmation on, Supabase hides duplicates by returning a user with no identities.
@@ -449,19 +441,22 @@ export function AppProvider({ children }) {
   // Password reset is handled in person at the barangay office for now; nothing is emailed.
   const requestPasswordReset = useCallback(() => ({ ok: true }), []);
 
-  const setUserStatus = useCallback((email, status) => {
-    setUsers((prev) =>
-      prev.map((u) => {
-        if (normalize(u.email) !== normalize(email)) return u;
-        const updated = { ...u, status };
-        saveUser(updated);
-        return updated;
-      }),
-    );
-    setUser((current) =>
-      current && normalize(current.email) === normalize(email) ? { ...current, status } : current,
-    );
-  }, [saveUser]);
+  const setUserStatus = useCallback(
+    (email, status) => {
+      setUsers((prev) =>
+        prev.map((u) => {
+          if (normalize(u.email) !== normalize(email)) return u;
+          const updated = { ...u, status };
+          saveUser(updated);
+          return updated;
+        }),
+      );
+      setUser((current) =>
+        current && normalize(current.email) === normalize(email) ? { ...current, status } : current,
+      );
+    },
+    [saveUser],
+  );
 
   const logout = useCallback(async () => {
     await supabase.auth.signOut();

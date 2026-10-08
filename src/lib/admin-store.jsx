@@ -8,111 +8,232 @@ import {
   useState,
 } from "react";
 import { useApp } from "@/lib/barangay-store";
-import {
-  BROADCASTS_KEY,
-  readBroadcasts,
-  writeBroadcasts,
-  markBroadcastRead,
-  broadcastNotification,
-} from "@/lib/broadcasts";
-export const PICKUP_INSTRUCTIONS =
-  "Claim your document at the Barangay 902 Hall, Monday to Friday, 8:00 AM to 5:00 PM.";
-export const ID_REMINDER =
-  "Please bring a valid government-issued ID and your request reference number.";
-export const DOCUMENT_FEES = {
-  "Barangay Clearance": 50,
-  "Certificate of Residency": 30,
-  "Certificate of Indigency": 0,
-  "Barangay Certificate": 40,
-  "Business Clearance": 200,
-  "Barangay ID": 60,
+import { supabase } from "@/supabaseClient";
+import { BUCKETS, getSignedUrl } from "@/lib/storage";
+
+// profiles.role values that may open the admin portal.
+const STAFF_ROLES = ["staff", "admin"];
+
+// Display labels for profiles.verification_status — mirrors ACCOUNT_STATUS in
+// barangay-store.jsx (kept local so this file has no UI-only coupling).
+const VERIFICATION_LABEL = {
+  verified: "Verified",
+  pending: "Pending Verification",
+  rejected: "Rejected",
 };
-export const feeFor = (type) => DOCUMENT_FEES[String(type)] ?? 50;
-export const peso = (n) => (n === 0 ? "₱0.00 / No Fee" : `₱${n.toFixed(2)}`);
+
 export function nowStamp() {
   const d = new Date();
   return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 }
-function residentDate(value) {
+function formatDate(value) {
+  if (!value) return "";
   const d = new Date(String(value));
   return Number.isNaN(d.getTime())
-    ? String(value ?? "")
+    ? String(value)
     : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
-const STATUS_ACTION = {
-  "Under Review": "Moved to review",
-  "In Progress": "Work started",
-  Approved: "Request approved",
-  "Ready for Pickup": "Marked ready for pickup",
-  Released: "Document released",
-  Resolved: "Report resolved",
-  Rejected: "Rejected",
-  Pending: "Returned to pending",
-};
-// Keep one context instance across live reloads so pages never lose the provider.
-const globalForAdmin = globalThis;
-const AdminContext =
-  globalForAdmin.__adminContext ?? (globalForAdmin.__adminContext = createContext(null));
-// profiles.role values that may open the admin portal.
-const STAFF_ROLES = ["staff", "admin"];
-const DEFAULT_ADMIN_NAME = "Barangay Administrator";
-// Published announcements are shared with every resident tab through localStorage
-// (see src/lib/broadcasts.js).
-const INITIAL_RESIDENTS = [
-];
-const INITIAL_REPORTS = [
+function formatDateTime(value) {
+  if (!value) return "";
+  const d = new Date(String(value));
+  if (Number.isNaN(d.getTime())) return String(value);
+  return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+function ageFromBirthday(value) {
+  if (!value) return "";
+  const dob = new Date(String(value));
+  if (Number.isNaN(dob.getTime())) return "";
+  const now = new Date();
+  let age = now.getFullYear() - dob.getFullYear();
+  const notYetBirthday =
+    now.getMonth() < dob.getMonth() ||
+    (now.getMonth() === dob.getMonth() && now.getDate() < dob.getDate());
+  if (notYetBirthday) age -= 1;
+  return String(age);
+}
 
+export const DOCUMENT_FEES = {}; // superseded by document_types.fee; kept only for feeFor() fallback below
+export const feeFor = (typeOrRow) => {
+  if (typeOrRow && typeof typeOrRow === "object") return typeOrRow.fee ?? 0;
+  return 0;
+};
+export const peso = (n) => (n === 0 || n == null ? "₱0.00 / No Fee" : `₱${Number(n).toFixed(2)}`);
+
+// document_requests.status enum — exact real casing, see CLAUDE.md.
+export const DOCUMENT_STATUSES = [
+  "Submitted",
+  "Under review",
+  "Approved",
+  "Rejected",
+  "Ready for pickup",
+  "Released",
 ];
-const INITIAL_DOCUMENTS = [
- 
-];
-const INITIAL_ANNOUNCEMENTS = [
-  {
-    id: "ANN-18",
-    title: "Barangay Clean-Up Drive",
-    category: "Community Event",
-    date: "Sep 28, 2026",
-    description: "Community clean-up starts at 6:00 AM at the Barangay Hall.",
-    status: "Published",
-  },
-  {
-    id: "ANN-17",
-    title: "Water Interruption Advisory",
-    category: "Advisory",
-    date: "Sep 25, 2026",
-    description: "Water service interruption will affect Road 1 to 4.",
-    status: "Published",
-  },
-];
-const INITIAL_FEEDBACK = [
-];
-export function AdminProvider({ children }) {
-  const {
-    user,
-    restored,
-    login,
-    logout,
-    allReports: residentReports,
-    allRequests: residentRequests,
-    users: residentUsers,
-    setUserStatus,
-  } = useApp();
-  // The admin is the signed-in Supabase user whose profile has a staff or admin role.
-  const [adminEdits, setAdminEdits] = useState({});
-  useEffect(() => setAdminEdits({}), [user?.id]);
-  const admin = useMemo(
-    () => (user && STAFF_ROLES.includes(user.role) ? { ...user, ...adminEdits } : null),
-    [user, adminEdits],
+// problem_reports.status enum — exact real casing.
+export const REPORT_STATUSES = ["Pending Review", "In Progress", "Resolved", "Referred", "Closed"];
+export const REPORT_PRIORITIES = ["Low", "Medium", "High"];
+
+function toResident(profile) {
+  return {
+    id: `REG-${String(profile.id).slice(0, 8).toUpperCase()}`,
+    rawId: profile.id,
+    name: profile.full_name,
+    birthday: formatDate(profile.date_of_birth),
+    address: profile.address,
+    contact: profile.contact_number ?? "",
+    email: profile.email,
+    submitted: formatDateTime(profile.created_at),
+    residentSince: profile.resident_since,
+    remarks: profile.verification_note ?? "",
+    status: VERIFICATION_LABEL[profile.verification_status] ?? VERIFICATION_LABEL.pending,
+  };
+}
+
+// document_requests has no resident-info columns of its own — those come
+// from the joined profiles row (see CLAUDE.md). Two FKs point at profiles
+// (resident_id, reviewed_by), so the join must name the constraint.
+async function toDocument(row) {
+  const resident = row.resident ?? {};
+  const proofs = await Promise.all(
+    (row.proofs ?? []).map(async (p) => ({
+      type: p.proof_type,
+      url: await getSignedUrl(BUCKETS.proofs, p.file_path),
+    })),
   );
+  const signature = row.signature_path
+    ? await getSignedUrl(BUCKETS.signatures, row.signature_path)
+    : null;
+  return {
+    id: row.reference_number,
+    rawId: row.id,
+    residentId: resident.id ? `RES-${String(resident.id).slice(0, 8).toUpperCase()}` : "",
+    resident: resident.full_name ?? "",
+    birthday: formatDate(resident.date_of_birth),
+    age: ageFromBirthday(resident.date_of_birth),
+    address: resident.address ?? "",
+    contact: resident.contact_number ?? "",
+    email: resident.email ?? "",
+    type: row.document_types?.name ?? "",
+    fee: row.document_types?.fee ?? 0,
+    validityDays: row.document_types?.validity_days ?? null,
+    purpose: row.purpose,
+    isForMinor: row.is_for_minor,
+    minorName: row.minor_name,
+    status: row.status,
+    remarks: row.decision_reason ?? "",
+    confirmation: signature
+      ? `Confirmed accurate by applicant on ${formatDate(row.submitted_at)}`
+      : "",
+    confirmed: Boolean(signature),
+    signature,
+    proofs,
+    date: formatDate(row.submitted_at),
+    reportedAt: formatDateTime(row.submitted_at),
+    updatedAt: row.decided_at ? formatDateTime(row.decided_at) : formatDateTime(row.submitted_at),
+  };
+}
+
+async function toAdminReport(row) {
+  const resident = row.resident ?? {};
+  const [first, ...rest] = String(row.description ?? "").split("\n\n");
+  const title = rest.length ? first : "";
+  const description = rest.length ? rest.join("\n\n") : first;
+  const photo = row.photo_path ? await getSignedUrl(BUCKETS.photos, row.photo_path) : null;
+  const signature = row.signature_path
+    ? await getSignedUrl(BUCKETS.signatures, row.signature_path)
+    : null;
+  return {
+    id: `RPT-${row.id.slice(0, 8).toUpperCase()}`,
+    rawId: row.id,
+    residentId: resident.id ? `RES-${String(resident.id).slice(0, 8).toUpperCase()}` : "",
+    resident: resident.full_name ?? "",
+    contact: resident.contact_number ?? "",
+    email: resident.email ?? "",
+    type: row.type,
+    title,
+    description,
+    observedOn: formatDate(row.observed_on),
+    landmark: row.landmark,
+    location: row.location,
+    photo,
+    signature,
+    confirmation: signature
+      ? `Confirmed accurate by applicant on ${formatDate(row.submitted_at)}`
+      : "",
+    status: row.status,
+    priority: row.priority,
+    remarks: row.remarks ?? "",
+    date: formatDate(row.submitted_at),
+    reportedAt: formatDateTime(row.submitted_at),
+    updatedAt: formatDateTime(row.submitted_at),
+  };
+}
+
+function toAnnouncement(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category ?? "General",
+    description: row.body,
+    date: formatDate(row.published_at),
+    postedAt: formatDateTime(row.published_at),
+    status: "Published",
+  };
+}
+
+// Builds the {targetId: [{id, action, at, by}]} shape the admin UI's
+// "Activity"/"Status History" panels read, from real audit_log rows —
+// audit_log has no structured from/to or remarks columns, so each entry is
+// a plain, already-worded action string (see CLAUDE.md audit_log schema).
+function groupAuditLog(rows, actorNames) {
+  const grouped = {};
+  for (const row of rows) {
+    const list = grouped[row.target_id] ?? (grouped[row.target_id] = []);
+    list.push({
+      id: row.id,
+      action: row.action,
+      at: formatDateTime(row.created_at),
+      by: actorNames.get(row.actor_id) ?? "Barangay Office",
+    });
+  }
+  return grouped;
+}
+
+export function AdminProvider({ children }) {
+  const { user, restored, login, logout } = useApp();
+
+  const admin = useMemo(() => (user && STAFF_ROLES.includes(user.role) ? user : null), [user]);
   const adminRestored = restored;
-  const adminNameRef = useRef(DEFAULT_ADMIN_NAME);
-  adminNameRef.current = admin?.fullName ?? DEFAULT_ADMIN_NAME;
-  const [residents, setResidents] = useState(INITIAL_RESIDENTS);
-  const [reports, setReports] = useState(INITIAL_REPORTS);
-  const [documents, setDocuments] = useState(INITIAL_DOCUMENTS);
-  const [announcements, setAnnouncements] = useState(INITIAL_ANNOUNCEMENTS);
-  const [feedback, setFeedback] = useState(INITIAL_FEEDBACK);
-  // Same Supabase sign-in as residents; only staff/admin profiles are let through.
+  const adminIdRef = useRef(null);
+  adminIdRef.current = admin?.id ?? null;
+
+  const [residents, setResidents] = useState([]);
+  const [documents, setDocuments] = useState([]);
+  const [reports, setReports] = useState([]);
+  const [announcements, setAnnouncements] = useState([]);
+  const [timelines, setTimelines] = useState({});
+  const [actorNames, setActorNames] = useState(new Map());
+
+  // Feedback and payment/transaction tracking were part of the original
+  // Lovable demo UI but have no backing table in the real schema (see
+  // CLAUDE.md — profiles/document_types/document_requests/proofs/
+  // certificates/announcements/audit_log/problem_reports is the full list).
+  // Kept as inert, session-only stubs so /feedback and /admin/resident-
+  // feedback and /admin/transaction-history don't crash; nothing here is
+  // persisted or shared between users. Flagged to the team as a scope
+  // decision (cut from the demo nav, or add a real table) rather than
+  // silently faked.
+  const [feedback, setFeedback] = useState([]);
+  const [transactions] = useState([]);
+  const addFeedback = useCallback((item) => setFeedback((items) => [item, ...items]), []);
+  const markFeedback = useCallback(
+    (id) =>
+      setFeedback((items) =>
+        items.map((item) => (item.id === id ? { ...item, status: "Reviewed" } : item)),
+      ),
+    [],
+  );
+  const recordPayment = useCallback(() => {}, []);
+
   const loginAdmin = useCallback(
     async (email, password) => {
       const result = await login(email, password);
@@ -124,538 +245,285 @@ export function AdminProvider({ children }) {
     [login, logout],
   );
   const logoutAdmin = useCallback(() => logout(), [logout]);
+  const updateAdmin = useCallback(() => {
+    // Admin profile edits go through the resident profile flow (same
+    // `profiles` row) — nothing admin-specific to store here.
+  }, []);
+
+  const fetchResidents = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("role", "resident")
+      .order("created_at", { ascending: false });
+    if (error) {
+      console.error("Failed to load residents", error);
+      return;
+    }
+    setResidents((data ?? []).map(toResident));
+  }, []);
+
+  const fetchDocuments = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("document_requests")
+      .select(
+        "*, document_types(name, fee, validity_days), resident:profiles!document_requests_resident_id_fkey(id, full_name, date_of_birth, address, contact_number, email), proofs(file_path, proof_type)",
+      )
+      .order("submitted_at", { ascending: false });
+    if (error) {
+      console.error("Failed to load document requests", error);
+      return;
+    }
+    setDocuments(await Promise.all((data ?? []).map(toDocument)));
+  }, []);
+
+  const fetchReports = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("problem_reports")
+      .select(
+        "*, resident:profiles!problem_reports_resident_id_fkey(id, full_name, contact_number, email)",
+      )
+      .order("submitted_at", { ascending: false });
+    if (error) {
+      console.error("Failed to load problem reports", error);
+      return;
+    }
+    setReports(await Promise.all((data ?? []).map(toAdminReport)));
+  }, []);
+
+  const fetchAnnouncements = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("announcements")
+      .select("*")
+      .order("published_at", { ascending: false });
+    if (error) {
+      console.error("Failed to load announcements", error);
+      return;
+    }
+    setAnnouncements((data ?? []).map(toAnnouncement));
+  }, []);
+
+  const fetchAuditLog = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("audit_log")
+      .select("*")
+      .order("created_at", { ascending: true })
+      .limit(500);
+    if (error) {
+      console.error("Failed to load audit log", error);
+      return;
+    }
+    const actorIds = [...new Set((data ?? []).map((r) => r.actor_id).filter(Boolean))];
+    let names = new Map();
+    if (actorIds.length) {
+      const { data: actors } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .in("id", actorIds);
+      names = new Map((actors ?? []).map((a) => [a.id, a.full_name]));
+    }
+    setActorNames(names);
+    setTimelines(groupAuditLog(data ?? [], names));
+  }, []);
+
+  // documents/reports are also read by signed-in residents (my-requests.jsx
+  // and my-reports.jsx overlay this onto their own useApp() data for a
+  // live status) — RLS already scopes a resident's rows down to their own,
+  // so this is safe to run for either role, just redundant for a resident
+  // (they already have the same rows from barangay-store.jsx).
+  useEffect(() => {
+    if (!user) return;
+    fetchDocuments();
+    fetchReports();
+  }, [user, fetchDocuments, fetchReports]);
+
+  // The resident-verification queue and the audit log are staff/admin-only
+  // (RLS already enforces this — see CLAUDE.md RLS pattern — this just
+  // avoids firing the queries for a signed-in resident who has no use for
+  // them).
+  useEffect(() => {
+    if (!admin) return;
+    fetchResidents();
+    fetchAuditLog();
+  }, [admin, fetchResidents, fetchAuditLog]);
+
+  // Announcements are also read by residents (the /announcements page uses
+  // useApp(), not useAdmin() — barangay-store.jsx should query the real
+  // announcements table the same way; this fetch here is for the admin
+  // Announcements page regardless of role so a signed-in resident viewing
+  // /feedback etc. doesn't need the admin role just to mount this provider).
+  useEffect(() => {
+    fetchAnnouncements();
+  }, [fetchAnnouncements]);
+
+  const logAction = useCallback(
+    async (action, targetType, targetId) => {
+      if (!adminIdRef.current) return;
+      const { error } = await supabase.from("audit_log").insert({
+        actor_id: adminIdRef.current,
+        action,
+        target_type: targetType,
+        target_id: targetId,
+      });
+      if (error) console.error("Failed to write audit log", error);
+      else await fetchAuditLog();
+    },
+    [fetchAuditLog],
+  );
+
+  // updates: { status?: 'verified'|'rejected', remarks?: string }. Approving
+  // also stamps resident_since (see Backlog: "Capture resident_since during
+  // staff verification, not self-registration" — self-reported dates could
+  // be used to unlock document eligibility early, so this is the one place
+  // it gets set).
   const updateResident = useCallback(
-    (id, updates) =>
-      setResidents((items) =>
-        items.map((item) => {
-          if (item.id !== id) return item;
-          const next = typeof updates === "string" ? { status: updates } : updates;
-          if (next.status && item.email)
-            setUserStatus(
-              String(item.email),
-              next.status === "Verified"
-                ? "Verified"
-                : next.status === "Rejected"
-                  ? "Rejected"
-                  : "Pending Verification",
-            );
-          return { ...item, ...next };
-        }),
-      ),
-    [setUserStatus],
-  );
-  // Registrations submitted through the public form appear in the verification queue.
-  useEffect(() => {
-    const pending = residentUsers.filter((u) => u.status === "Pending Verification");
-    if (!pending.length) return;
-    setResidents((items) => {
-      const missing = pending.filter(
-        (u) => !items.some((item) => String(item.email).toLowerCase() === u.email.toLowerCase()),
-      );
-      if (!missing.length) return items;
-      return [
-        ...missing.map((u, index) => ({
-          id: `REG-2026-${1049 + items.length + index}`,
-          name: u.fullName,
-          birthday: residentDate(u.birthday),
-          sex: u.sex ?? "",
-          Roads: u.Roads ?? "",
-          address: u.address,
-          contact: u.contact,
-          email: u.email,
-          submitted: nowStamp(),
-          idType: String(u.validId ?? "").split(" — ")[0] ?? "",
-          residencyProof: "Submitted online",
-          remarks: "",
-          accountActive: false,
-          status: "Pending Verification",
-        })),
-        ...items,
-      ];
-    });
-  }, [residentUsers]);
-  const [timelines, setTimelines] = useState(() => {
-    const seed = {};
-    for (const item of [...INITIAL_REPORTS, ...INITIAL_DOCUMENTS]) {
-      const at = item.reportedAt ?? `${item.date} · 9:00 AM`;
-      const entries = [
-        {
-          id: `${item.id}-0`,
-          action: "Submitted by resident",
-          from: null,
-          to: "Pending",
-          at,
-          by: String(item.resident ?? "Resident"),
-        },
-      ];
-      if (item.status !== "Pending")
-        entries.push({
-          id: `${item.id}-1`,
-          action: STATUS_ACTION[String(item.status)] ?? "Status updated",
-          from: "Pending",
-          to: String(item.status),
-          at: `${item.date} · 2:15 PM`,
-          by: adminNameRef.current,
-          remarks: item.remarks || undefined,
-        });
-      seed[item.id] = entries;
-    }
-    return seed;
-  });
-  // Bring resident-portal submissions into the admin records automatically.
-  useEffect(() => {
-    const stampTime = new Date().toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-    });
-    const incoming = (list, existing, kind) =>
-      list
-        .filter((r) => !existing.some((e) => e.id === r["id"]))
-        .map((r) => {
-          const date = residentDate(r["date"]);
-          const status =
-            String(r["status"] ?? "Pending") === "Pending Review"
-              ? "Pending"
-              : String(r["status"] ?? "Pending");
-          return kind === "report"
-            ? {
-                id: String(r["id"]),
-                resident: String(r["name"] ?? r["resident"] ?? "Raven Rotao"),
-                type: String(r["type"] ?? ""),
-                location: String(r["location"] ?? ""),
-                description: String(r["description"] ?? ""),
-                contact: r["contact"] ? String(r["contact"]) : undefined,
-                email: r["email"]
-                  ? String(r["email"])
-                  : residentUsers.find((u) => u.fullName === String(r["name"] ?? ""))?.email,
-                date,
-                reportedAt: `${date} · ${stampTime}`,
-                priority: "Medium",
-                remarks: "",
-                status,
-                updatedAt: `${date} · ${stampTime}`,
-                photo: typeof r["photo"] === "string" ? String(r["photo"]) : null,
-                signature: typeof r["signature"] === "string" ? String(r["signature"]) : null,
-                confirmed: Boolean(r["signature"]),
-                confirmation: r["signature"]
-                  ? `Confirmed accurate by applicant on ${date}`
-                  : undefined,
-              }
-            : {
-                id: String(r["id"]),
-                resident: String(r["name"] ?? "Raven Rotao"),
-                type: String(r["type"] ?? ""),
-                purpose: String(r["purpose"] ?? ""),
-                address: String(r["address"] ?? ""),
-                contact: String(r["contact"] ?? ""),
-                email: String(
-                  r["email"] ??
-                    residentUsers.find((u) => u.fullName === String(r["name"] ?? "Raven Rotao"))
-                      ?.email ??
-                    "",
-                ),
-                date,
-                remarks: "",
-                confirmation: `Confirmed accurate by applicant on ${date}`,
-                confirmed: true,
-                signature: typeof r["signature"] === "string" ? String(r["signature"]) : null,
-                birthday: r["birthday"] ? residentDate(r["birthday"]) : undefined,
-                age: r["age"] ? String(r["age"]) : undefined,
-                status,
-                updatedAt: `${date} · ${stampTime}`,
-                reportedAt: `${date} · ${stampTime}`,
-              };
-        });
-    const newReports = incoming(residentReports, reports, "report");
-    const newDocs = incoming(residentRequests, documents, "doc");
-    if (!newReports.length && !newDocs.length) return;
-    if (newReports.length)
-      setReports((items) => [
-        ...newReports.filter((n) => !items.some((i) => i.id === n.id)),
-        ...items,
-      ]);
-    if (newDocs.length)
-      setDocuments((items) => [
-        ...newDocs.filter((n) => !items.some((i) => i.id === n.id)),
-        ...items,
-      ]);
-    setTimelines((current) => {
-      const next = { ...current };
-      for (const item of [...newReports, ...newDocs]) {
-        if (next[item.id]) continue;
-        const entries = [
-          {
-            id: `${item.id}-0`,
-            action: "Submitted by resident",
-            from: null,
-            to: "Pending",
-            at: String(item.updatedAt),
-            by: String(item.resident),
-          },
-        ];
-        if (item.status !== "Pending")
-          entries.push({
-            id: `${item.id}-1`,
-            action: STATUS_ACTION[String(item.status)] ?? "Status updated",
-            from: "Pending",
-            to: String(item.status),
-            at: String(item.updatedAt),
-            by: adminNameRef.current,
-          });
-        next[item.id] = entries;
+    async (id, updates) => {
+      const target = residents.find((r) => r.id === id);
+      if (!target) return;
+      const patch = {};
+      if (updates.remarks !== undefined) patch.verification_note = updates.remarks;
+      if (updates.status === "Verified") {
+        patch.verification_status = "verified";
+        if (!target.residentSince) patch.resident_since = new Date().toISOString().slice(0, 10);
+      } else if (updates.status === "Rejected") {
+        patch.verification_status = "rejected";
       }
-      return next;
-    });
-  }, [residentReports, residentRequests, residentUsers, reports, documents]);
-  // Admin "new" notifications: anything not in the seen list is new.
-  const [adminSeen, setAdminSeen] = useState(
-    () =>
-      new Set(
-        [...INITIAL_REPORTS, ...INITIAL_DOCUMENTS, ...INITIAL_RESIDENTS, ...residentReports, ...residentRequests].map((i) => String(i.id)),
-      ),
-  );
-  const adminAlerts = useMemo(
-    () =>
-      [
-        ...documents
-          .filter((d) => !adminSeen.has(d.id))
-          .map((d) => ({
-            id: d.id,
-            kind: "document",
-            title: `New document request: ${String(d.type ?? "")}`,
-            resident: String(d.resident ?? ""),
-            at: String(d.reportedAt ?? d.date ?? ""),
-          })),
-        ...reports
-          .filter((r) => !adminSeen.has(r.id))
-          .map((r) => ({
-            id: r.id,
-            kind: "report",
-            title: `New problem report: ${String(r.type ?? "")}`,
-            resident: String(r.resident ?? ""),
-            at: String(r.reportedAt ?? r.date ?? ""),
-          })),
-        ...residents
-          .filter((r) => r.status === "Pending Verification" && !adminSeen.has(r.id))
-          .map((r) => ({
-            id: r.id,
-            kind: "registration",
-            title: "New resident registration",
-            resident: String(r.name ?? ""),
-            at: String(r.submitted ?? ""),
-          })),
-      ],
-    [documents, reports, residents, adminSeen],
-  );
-  // Remember what the admin already read across reloads and tabs.
-  useEffect(() => {
-    const load = () => {
-      try {
-        const ids = JSON.parse(localStorage.getItem("eb902-admin-seen") || "[]");
-        if (ids.length) setAdminSeen((seen) => new Set([...seen, ...ids]));
-      } catch {
-        /* ignore */
+      const { error } = await supabase.from("profiles").update(patch).eq("id", target.rawId);
+      if (error) {
+        console.error("Failed to update resident verification", error);
+        return;
       }
-    };
-    load();
-    const onStorage = (e) => e.key === "eb902-admin-seen" && load();
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-  useEffect(() => {
-    try {
-      localStorage.setItem("eb902-admin-seen", JSON.stringify([...adminSeen]));
-    } catch {
-      /* ignore */
-    }
-  }, [adminSeen]);
-  const markAdminSeen = useCallback(
-    (kind) => {
-      const list =
-        kind === "report"
-          ? reports
-          : kind === "document"
-            ? documents
-            : kind === "registration"
-              ? residents
-              : [...reports, ...documents, ...residents];
-      setAdminSeen((seen) => {
-        if (list.every((i) => seen.has(i.id))) return seen;
-        const next = new Set(seen);
-        list.forEach((i) => next.add(i.id));
-        return next;
-      });
+      await fetchResidents();
+      if (updates.status) {
+        await logAction(`Resident ${updates.status.toLowerCase()}`, "profiles", target.rawId);
+      } else if (updates.remarks !== undefined) {
+        await logAction("Verification note updated", "profiles", target.rawId);
+      }
     },
-    [reports, documents, residents],
+    [residents, fetchResidents, logAction],
   );
-  const [payments, setPayments] = useState({
-    "DOC-2026-0127": {
-      txn: "TXN-90268",
-      status: "Paid",
-      date: "Sep 15, 2026 · 11:20 AM",
-      receipt: "OR-2026-00398",
-      method: "Cash (Barangay Hall)",
-    },
-    "DOC-2026-0140": {
-      txn: "TXN-90279",
-      status: "Paid",
-      date: "Sep 27, 2026 · 3:18 PM",
-      receipt: "OR-2026-00417",
-      method: "Cash (Barangay Hall)",
-    },
-    "DOC-2026-0138": {
-      txn: "TXN-90276",
-      status: "Paid",
-      date: "Sep 26, 2026 · 1:02 PM",
-      receipt: "OR-2026-00412",
-      method: "Cash (Barangay Hall)",
-    },
-  });
-  const recordPayment = useCallback((requestId, status) => {
-    const at = nowStamp();
-    let entry = null;
-    setPayments((current) => {
-      const prev = current[requestId];
-      const receipt =
-        status === "Paid"
-          ? `OR-2026-${String(420 + Object.keys(current).length).padStart(5, "0")}`
-          : prev?.receipt;
-      entry = {
-        id: `${requestId}-pay-${status}`,
-        action: status === "Paid" ? `Payment received · ${receipt}` : "Payment refunded",
-        from: prev?.status ?? "Unpaid",
-        to: status,
-        at,
-        by: adminNameRef.current,
-      };
-      return {
-        ...current,
-        [requestId]: {
-          txn: prev?.txn ?? `TXN-${90300 + Object.keys(current).length}`,
-          status,
-          date: at,
-          receipt,
-          method: "Cash (Barangay Hall)",
-        },
-      };
-    });
-    setTimelines((current) => {
-      const list = current[requestId] ?? [];
-      if (!entry || list.some((e) => e.id === entry.id)) return current;
-      return { ...current, [requestId]: [...list, entry] };
-    });
-  }, []);
-  const applyUpdate = useCallback((setter, id, updates) => {
-    setter((items) =>
-      items.map((item) => {
-        if (item.id !== id) return item;
-        const statusChanged = updates.status !== undefined && updates.status !== item.status;
-        if (!statusChanged) return { ...item, ...updates };
-        const at = nowStamp();
-        const remarks = (updates.remarks ?? item.remarks ?? "").trim();
-        const entry = {
-          id: `${id}-${Date.now()}`,
-          action: STATUS_ACTION[String(updates.status)] ?? "Status updated",
-          from: String(item.status),
-          to: String(updates.status),
-          at,
-          by: adminNameRef.current,
-          remarks: remarks || undefined,
-        };
-        setTimelines((current) => {
-          const list = current[id] ?? [];
-          const last = list[list.length - 1];
-          if (last && last.from === entry.from && last.to === entry.to && last.at === entry.at)
-            return current;
-          return { ...current, [id]: [...list, entry] };
-        });
-        return { ...item, ...updates, updatedAt: at };
-      }),
-    );
-  }, []);
-  const updateReport = useCallback(
-    (id, updates) => applyUpdate(setReports, id, updates),
-    [applyUpdate],
-  );
-  const documentsRef = useRef(documents);
-  documentsRef.current = documents;
-  const [notifications, setNotifications] = useState([
-    {
-      id: "NTF-DOC-2026-0127-1",
-      requestId: "DOC-2026-0127",
-      resident: "Raven Rotao",
-      email: "resident1@barangay902.test",
-      documentType: "Barangay Clearance",
-      date: "Sep 16, 2026 · 10:05 AM",
-      message: `Your Barangay Clearance (DOC-2026-0127) is ready for pickup. ${PICKUP_INSTRUCTIONS}`,
-      read: false,
-    },
-    {
-      id: "NTF-DOC-2026-0118-1",
-      requestId: "DOC-2026-0118",
-      resident: "Stephanie Alvaran",
-      email: "resident2@barangay902.test",
-      documentType: "Certificate of Residency",
-      date: "Sep 10, 2026 · 9:30 AM",
-      message: `Your Certificate of Residency (DOC-2026-0118) is now under review by the barangay office.`,
-      read: false,
-    },
-    {
-      id: "NTF-DOC-2026-0139-1",
-      requestId: "DOC-2026-0139",
-      resident: "Nina Flores",
-      email: "nina.flores@example.com",
-      documentType: "Certificate of Indigency",
-      date: "Sep 27, 2026 · 2:15 PM",
-      message: `Your Certificate of Indigency (DOC-2026-0139) is ready for pickup. ${PICKUP_INSTRUCTIONS}`,
-      read: false,
-    },
-  ]);
+
+  // updates: { status?: one of DOCUMENT_STATUSES, remarks?: string }.
+  // decision_reason is the one general-purpose admin-note column document_
+  // requests has, so "remarks" in the UI maps to it. Reaching "Ready for
+  // pickup" also issues the certificate row (FR/BR on certificates table).
   const updateDocument = useCallback(
-    (id, updates) => {
-      const next = typeof updates === "string" ? { status: updates } : updates;
-      const prev = documentsRef.current.find((d) => d.id === id);
-      if (prev && next.status === "Ready for Pickup" && prev.status !== "Ready for Pickup") {
-        const at = nowStamp();
-        const resident = String(prev.resident ?? "");
-        setNotifications((list) => {
-          const nid = `NTF-${id}-${list.filter((n) => n.requestId === id).length + 1}`;
-          if (list.some((n) => n.id === nid)) return list;
-          return [
-            {
-              id: nid,
-              requestId: id,
-              resident,
-              email: String(prev.email ?? ""),
-              documentType: String(prev.type ?? ""),
-              date: at,
-              message: `Your ${String(prev.type)} (${id}) is ready for pickup. ${PICKUP_INSTRUCTIONS}`,
-              read: false,
-            },
-            ...list,
-          ];
-        });
+    async (id, updates) => {
+      const target = documents.find((d) => d.id === id);
+      if (!target || !adminIdRef.current) return;
+      const patch = {};
+      if (updates.remarks !== undefined) patch.decision_reason = updates.remarks;
+      if (updates.status) {
+        patch.status = updates.status;
+        patch.reviewed_by = adminIdRef.current;
+        patch.decided_at = new Date().toISOString();
       }
-      applyUpdate(setDocuments, id, next);
+      const { error } = await supabase
+        .from("document_requests")
+        .update(patch)
+        .eq("id", target.rawId);
+      if (error) {
+        console.error("Failed to update document request", error);
+        return;
+      }
+      if (updates.status === "Ready for pickup") {
+        const issue = new Date();
+        const validUntil = new Date(issue);
+        validUntil.setDate(validUntil.getDate() + (target.validityDays ?? 180));
+        const { error: certError } = await supabase.from("certificates").insert({
+          document_request_id: target.rawId,
+          issue_date: issue.toISOString().slice(0, 10),
+          valid_until: validUntil.toISOString().slice(0, 10),
+          prepared_by: adminIdRef.current,
+        });
+        if (certError) console.error("Failed to issue certificate record", certError);
+      }
+      await fetchDocuments();
+      if (updates.status)
+        await logAction(`Status changed to ${updates.status}`, "document_requests", target.rawId);
+      else if (updates.remarks !== undefined)
+        await logAction("Remarks updated", "document_requests", target.rawId);
     },
-    [applyUpdate],
+    [documents, fetchDocuments, logAction],
   );
-  // Receive announcements published from any tab (admin or resident) and turn
-  // them into "All residents" notifications, refreshing each resident's read
-  // state from storage. Runs on load, on storage events, and on a 1s poll.
-  useEffect(() => {
-    const syncBroadcasts = () => {
-      const broadcasts = readBroadcasts();
-      if (!broadcasts.length) return;
-      setNotifications((list) => {
-        let next = list;
-        for (const ann of broadcasts) {
-          const ntf = broadcastNotification(ann);
-          const existing = next.find((n) => n.id === ntf.id);
-          if (!existing) {
-            next = [ntf, ...next];
-          } else if (JSON.stringify(existing.readBy ?? []) !== JSON.stringify(ntf.readBy)) {
-            next = next.map((n) => (n.id === ntf.id ? { ...n, readBy: ntf.readBy } : n));
-          }
-        }
-        return next;
-      });
-      // Surface published announcements on the admin list too.
-      setAnnouncements((items) => {
-        const fresh = broadcasts.filter((b) => !items.some((i) => i.id === b.id));
-        return fresh.length ? [...fresh, ...items] : items;
-      });
-    };
-    syncBroadcasts();
-    const onStorage = (e) => {
-      if (e.key === BROADCASTS_KEY) syncBroadcasts();
-    };
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("focus", syncBroadcasts);
-    const timer = window.setInterval(syncBroadcasts, 1000);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("focus", syncBroadcasts);
-      window.clearInterval(timer);
-    };
-  }, []);
-  const markNotificationsRead = useCallback(
-    (resident) =>
-      setNotifications((list) =>
-        list.map((n) => {
-          if (n.resident === resident && !n.read) return { ...n, read: true };
-          if (n.resident === "All" && !(n.readBy ?? []).includes(resident)) {
-            // Persist so other tabs and future sessions keep it read.
-            markBroadcastRead(n.requestId, resident);
-            return { ...n, readBy: [...(n.readBy ?? []), resident] };
-          }
-          return n;
-        }),
-      ),
-    [],
+
+  // updates: { status?: one of REPORT_STATUSES, remarks?: string, priority?: one of REPORT_PRIORITIES }
+  const updateReport = useCallback(
+    async (id, updates) => {
+      const target = reports.find((r) => r.id === id);
+      if (!target || !adminIdRef.current) return;
+      const patch = {};
+      if (updates.remarks !== undefined) patch.remarks = updates.remarks;
+      if (updates.priority !== undefined) patch.priority = updates.priority;
+      if (updates.status) {
+        patch.status = updates.status;
+        patch.reviewed_by = adminIdRef.current;
+      }
+      const { error } = await supabase.from("problem_reports").update(patch).eq("id", target.rawId);
+      if (error) {
+        console.error("Failed to update problem report", error);
+        return;
+      }
+      await fetchReports();
+      if (updates.status)
+        await logAction(`Status changed to ${updates.status}`, "problem_reports", target.rawId);
+      else await logAction("Report updated", "problem_reports", target.rawId);
+    },
+    [reports, fetchReports, logAction],
   );
-  const simulateEmail = useCallback(
-    (notificationId) =>
-      setNotifications((list) =>
-        list.map((n) => (n.id === notificationId ? { ...n, emailSimulatedAt: nowStamp() } : n)),
-      ),
-    [],
+
+  const addAnnouncement = useCallback(
+    async (title, category, description) => {
+      if (!adminIdRef.current) return;
+      const { data, error } = await supabase
+        .from("announcements")
+        .insert({ title, category, body: description, author_id: adminIdRef.current })
+        .select("*")
+        .single();
+      if (error) {
+        console.error("Failed to publish announcement", error);
+        return;
+      }
+      setAnnouncements((items) => [toAnnouncement(data), ...items]);
+      await logAction(`Published announcement: ${title}`, "announcements", data.id);
+    },
+    [logAction],
   );
-  const transactions = useMemo(
-    () =>
-      documents.map((item, index) => {
-        const timeline = timelines[item.id] ?? [];
-        const fee = feeFor(item.type);
-        const payment = payments[item.id] ?? {
-          txn: `TXN-${90290 - index}`,
-          status: fee === 0 ? "No Fee" : "Unpaid",
-        };
-        return {
-          id: payment.txn,
-          requestId: item.id,
-          resident: String(item.resident ?? ""),
-          service: String(item.type ?? ""),
-          fee,
-          payment,
-          submitted: timeline[0]?.at ?? String(item.date ?? ""),
-          status: String(item.status),
-          updatedAt: item.updatedAt ?? timeline[timeline.length - 1]?.at ?? String(item.date ?? ""),
-          source: item,
-          timeline,
-        };
-      }),
-    [documents, timelines, payments],
+
+  const adminAlerts = useMemo(
+    () => [
+      ...documents
+        .filter((d) => d.status === "Submitted")
+        .map((d) => ({
+          id: d.id,
+          kind: "document",
+          title: `New document request: ${d.type}`,
+          resident: d.resident,
+          at: d.reportedAt,
+        })),
+      ...reports
+        .filter((r) => r.status === "Pending Review")
+        .map((r) => ({
+          id: r.id,
+          kind: "report",
+          title: `New problem report: ${r.type}`,
+          resident: r.resident,
+          at: r.reportedAt,
+        })),
+      ...residents
+        .filter((r) => r.status === "Pending Verification")
+        .map((r) => ({
+          id: r.id,
+          kind: "registration",
+          title: "New resident registration",
+          resident: r.name,
+          at: r.submitted,
+        })),
+    ],
+    [documents, reports, residents],
   );
-  const addFeedback = useCallback((item) => setFeedback((items) => [item, ...items]), []);
-  const markFeedback = useCallback(
-    (id) =>
-      setFeedback((items) =>
-        items.map((item) => (item.id === id ? { ...item, status: "Reviewed" } : item)),
-      ),
-    [],
-  );
-  const addAnnouncement = useCallback((title, category, description) => {
-    const postedAt = nowStamp();
-    const ann = {
-      id: `ANN-${Date.now()}`,
-      title,
-      category,
-      description,
-      date: postedAt.split(" · ")[0],
-      postedAt,
-      status: "Published",
-      readBy: [],
-    };
-    // Persist so every resident tab (and future sessions) receives it.
-    writeBroadcasts([ann, ...readBroadcasts()]);
-    setAnnouncements((items) => [ann, ...items]);
-    // Broadcast a notification to every resident.
-    setNotifications((list) => [broadcastNotification(ann), ...list]);
-  }, []);
-  const updateAdmin = useCallback(
-    (data) => setAdminEdits((current) => ({ ...current, ...data })),
-    [],
-  );
+  const markAdminSeen = useCallback(() => {}, []);
+
   const value = useMemo(
     () => ({
       admin,
@@ -668,9 +536,9 @@ export function AdminProvider({ children }) {
       transactions,
       timelines,
       recordPayment,
-      notifications,
-      markNotificationsRead,
-      simulateEmail,
+      notifications: [],
+      markNotificationsRead: () => {},
+      simulateEmail: () => {},
       adminAlerts,
       markAdminSeen,
       loginAdmin,
@@ -689,16 +557,13 @@ export function AdminProvider({ children }) {
       residents,
       reports,
       documents,
+      announcements,
+      feedback,
       transactions,
       timelines,
       recordPayment,
-      notifications,
-      markNotificationsRead,
-      simulateEmail,
       adminAlerts,
       markAdminSeen,
-      announcements,
-      feedback,
       loginAdmin,
       logoutAdmin,
       updateResident,
@@ -710,8 +575,14 @@ export function AdminProvider({ children }) {
       updateAdmin,
     ],
   );
+
   return <AdminContext.Provider value={value}>{children}</AdminContext.Provider>;
 }
+
+const globalForAdmin = globalThis;
+const AdminContext =
+  globalForAdmin.__adminContext ?? (globalForAdmin.__adminContext = createContext(null));
+
 export function useAdmin() {
   const value = useContext(AdminContext);
   if (!value) throw new Error("useAdmin must be used inside AdminProvider");

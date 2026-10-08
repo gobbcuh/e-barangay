@@ -45,9 +45,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-const FLOW = ["Pending", "Under Review", "In Progress", "Resolved"];
-const STATUSES = [...FLOW, "Rejected"];
-const PRIORITIES = ["Low", "Medium", "High", "Urgent"];
+const FLOW = ["Pending Review", "In Progress", "Resolved"];
+const STATUSES = [...FLOW, "Referred", "Closed"];
+const PRIORITIES = ["Low", "Medium", "High"];
 export function PriorityBadge({ priority }) {
   const p = priority ?? "Medium";
   const tone =
@@ -112,26 +112,26 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [report?.id]);
   if (!report) return <Dialog open={false} />;
-  const history = timelines[String(report.id)] ?? [];
+  const history = timelines[String(report.rawId ?? report.id)] ?? [];
   const photo = report.photo ?? evidence ?? null;
   const current = FLOW.indexOf(String(report.status));
-  const closed = report.status === "Resolved" || report.status === "Rejected";
+  const closed = report.status === "Resolved" || report.status === "Closed";
   const dirty =
     status !== report.status ||
     priority !== (report.priority ?? "Medium") ||
     remarks !== String(report.remarks ?? "");
   function save() {
     setSuccess("");
-    if ((status === "Resolved" || status === "Rejected") && !remarks.trim()) {
+    if ((status === "Resolved" || status === "Closed") && !remarks.trim()) {
       setError(
         status === "Resolved"
           ? "A resolution remark is required before marking this report as Resolved."
-          : "Please state the reason for rejecting this report.",
+          : "Please state the reason for closing this report.",
       );
       return;
     }
     setError("");
-    if (status !== report.status && (status === "Resolved" || status === "Rejected")) {
+    if (status !== report.status && (status === "Resolved" || status === "Closed")) {
       setConfirming(true);
       return;
     }
@@ -298,8 +298,8 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
                   <h3 className="text-sm font-bold text-primary">Case Progress</h3>
                   <ol className="mt-4 space-y-0">
                     {FLOW.map((step, i) => {
-                      const done = report.status !== "Rejected" && i < current;
-                      const active = report.status !== "Rejected" && i === current;
+                      const done = current >= 0 && i < current;
+                      const active = current >= 0 && i === current;
                       return (
                         <li key={step} className="relative flex gap-3 pb-4 last:pb-0">
                           {i < FLOW.length - 1 && (
@@ -326,10 +326,10 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
                       );
                     })}
                   </ol>
-                  {report.status === "Rejected" && (
+                  {(report.status === "Closed" || report.status === "Referred") && (
                     <p className="mt-3 flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive">
                       <XCircle className="h-4 w-4" />
-                      Outcome: Rejected
+                      Outcome: {report.status}
                     </p>
                   )}
                 </section>
@@ -398,8 +398,8 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
                     >
                       {status === "Resolved"
                         ? "Resolution remark (required)"
-                        : status === "Rejected"
-                          ? "Rejection reason (required)"
+                        : status === "Closed"
+                          ? "Closing reason (required)"
                           : "Internal remarks"}
                     </label>
                     <Textarea
@@ -457,24 +457,10 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
                           key={e.id}
                           className="rounded-md border border-border bg-card p-3 text-xs"
                         >
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {e.from ? (
-                              <>
-                                <StatusBadge status={e.from} />
-                                <span className="text-muted-foreground">→</span>
-                              </>
-                            ) : null}
-                            <StatusBadge status={e.to} />
-                          </div>
-                          <p className="mt-2 font-semibold text-foreground">{e.action}</p>
+                          <p className="font-semibold text-foreground">{e.action}</p>
                           <p className="mt-0.5 text-muted-foreground">
                             {e.at} · {e.by}
                           </p>
-                          {e.remarks && (
-                            <p className="mt-1.5 border-l-2 border-gold-muted pl-2 text-foreground">
-                              {e.remarks}
-                            </p>
-                          )}
                         </li>
                       ))}
                     </ol>
@@ -497,13 +483,13 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {status === "Resolved" ? "Mark this report as Resolved?" : "Reject this report?"}
+              {status === "Resolved" ? "Mark this report as Resolved?" : "Close this report?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {report.id} · {report.type}.{" "}
               {status === "Resolved"
                 ? "This closes the case and records your resolution remark in the history."
-                : "This closes the case as Rejected and records your reason in the history."}
+                : "This closes the case and records your reason in the history."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <p className="rounded-md border border-border bg-muted px-3 py-2 text-sm">{remarks}</p>
@@ -512,12 +498,12 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
             <AlertDialogAction
               onClick={commit}
               className={
-                status === "Rejected"
+                status === "Closed"
                   ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
                   : ""
               }
             >
-              {status === "Resolved" ? "Yes, mark Resolved" : "Yes, reject"}
+              {status === "Resolved" ? "Yes, mark Resolved" : "Yes, close"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

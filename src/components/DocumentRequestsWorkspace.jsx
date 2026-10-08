@@ -14,9 +14,8 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { feeFor, peso, useAdmin } from "@/lib/admin-store";
-import { PickupEmailPreview } from "@/components/PickupEmailPreview";
-import { Mail, FileSignature, Maximize2, Wallet, History } from "lucide-react";
+import { peso, useAdmin } from "@/lib/admin-store";
+import { FileSignature, Maximize2, History } from "lucide-react";
 import {
   AdminCard,
   AdminPageHeader,
@@ -67,12 +66,9 @@ function fromRequest(request) {
     type: isTemplate(String(request.type)) ? String(request.type) : "Other Barangay Documents",
   };
 }
-const FLOW = ["Pending", "Under Review", "Approved", "Ready for Pickup", "Payment", "Released"];
-function StatusFlow({ status, paid }) {
-  const index =
-    status === "Ready for Pickup" && paid
-      ? FLOW.indexOf("Released") - 1 + 0.5
-      : FLOW.findIndex((step) => step === status);
+const FLOW = ["Submitted", "Under review", "Approved", "Ready for pickup", "Released"];
+function StatusFlow({ status }) {
+  const index = FLOW.findIndex((step) => step === status);
   return (
     <ol className="flex flex-wrap items-center gap-1.5 text-xs">
       {FLOW.map((step, i) => (
@@ -149,7 +145,13 @@ function DocumentPaper({ draft, reference, date }) {
     <article id="printable-document" className="document-paper" aria-label="Document Preview">
       <header className="document-paper__header">
         <div className="document-paper__seal">
-          <img src={logo} alt="Barangay 902 seal" width={40} height={40} style={{ objectFit: "contain" }} />
+          <img
+            src={logo}
+            alt="Barangay 902 seal"
+            width={40}
+            height={40}
+            style={{ objectFit: "contain" }}
+          />
         </div>
         <div className="document-paper__org">
           <p>Republic of the Philippines</p>
@@ -280,17 +282,8 @@ function printPaper() {
   };
 }
 export function DocumentRequestsWorkspace() {
-  const {
-    documents,
-    updateDocument,
-    transactions,
-    notifications,
-    simulateEmail,
-    recordPayment,
-    timelines,
-  } = useAdmin();
+  const { documents, updateDocument, timelines } = useAdmin();
   const [sigZoom, setSigZoom] = useState(false);
-  const [emailOpen, setEmailOpen] = useState(false);
   const statusFilter = useStatusFilter();
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState(null);
@@ -303,9 +296,7 @@ export function DocumentRequestsWorkspace() {
   const [reasonError, setReasonError] = useState("");
   const [remarkDraft, setRemarkDraft] = useState("");
   const selected = documents.find((item) => item.id === selectedId);
-  const payment = transactions.find((t) => t.requestId === selectedId)?.payment;
-  const paymentCleared = payment?.status === "Paid" || payment?.status === "No Fee";
-  const latestNotice = notifications.find((n) => n.requestId === selectedId);
+  const history = selected ? (timelines[selected.rawId] ?? []) : [];
   const draft = selected ? (drafts[selected.id] ?? fromRequest(selected)) : null;
   const prepared = selected ? generated[selected.id] : undefined;
   const filtered = useMemo(
@@ -482,10 +473,7 @@ export function DocumentRequestsWorkspace() {
                   <Info label="Document status" value={<StatusBadge status={selected.status} />} />
                   <Info
                     label="Last updated"
-                    value={
-                      selected.updatedAt ??
-                      timelines[selected.id]?.[timelines[selected.id].length - 1]?.at
-                    }
+                    value={selected.updatedAt ?? history[history.length - 1]?.at}
                   />
                 </section>
                 <section className="border-t border-border pt-5">
@@ -544,8 +532,37 @@ export function DocumentRequestsWorkspace() {
                     <h3 className="text-sm font-bold text-primary">Document Information</h3>
                   </div>
                   <Info label="Document type" value={selected.type} />
-                  <Info label="Fee" value={peso(feeFor(selected.type))} />
+                  <Info label="Fee" value={peso(selected.fee)} />
                   <Info label="Purpose" value={selected.purpose} wide />
+                </section>
+                <section className="border-t border-border pt-5">
+                  <h3 className="text-sm font-bold text-primary">Submitted Proofs</h3>
+                  {selected.proofs.length ? (
+                    <ul className="mt-3 space-y-2">
+                      {selected.proofs.map((p, i) => (
+                        <li
+                          key={`${p.type}-${i}`}
+                          className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
+                        >
+                          <span className="truncate">{p.type}</span>
+                          {p.url ? (
+                            <a
+                              href={p.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="shrink-0 text-xs font-semibold text-secondary underline"
+                            >
+                              View
+                            </a>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      No proof documents uploaded.
+                    </p>
+                  )}
                 </section>
                 <section className="border-t border-border pt-5">
                   <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
@@ -604,58 +621,11 @@ export function DocumentRequestsWorkspace() {
                         </span>
                       }
                     />
-                    <Info
-                      label="Submitted"
-                      value={
-                        selected.reportedAt ?? timelines[selected.id]?.[0]?.at ?? selected.date
-                      }
-                    />
+                    <Info label="Submitted" value={selected.reportedAt ?? selected.date} />
                     {selected.confirmation && (
                       <Info label="Confirmation record" value={selected.confirmation} wide />
                     )}
                   </div>
-                </section>
-                <section className="border-t border-border pt-5">
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
-                    <Wallet className="h-4 w-4" />
-                    Payment Information
-                  </h3>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Payment status is tracked separately from document status.
-                  </p>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <Info label="Amount due" value={peso(feeFor(selected.type))} />
-                    <Info
-                      label="Payment status"
-                      value={<StatusBadge status={payment?.status ?? "Unpaid"} />}
-                    />
-                    <Info label="Transaction no." value={payment?.txn} />
-                    <Info label="Official receipt" value={payment?.receipt ?? "—"} />
-                    <Info label="Method" value={payment?.method ?? "—"} />
-                    <Info label="Paid on" value={payment?.date ?? "—"} />
-                  </div>
-                  {payment?.status === "Unpaid" &&
-                    selected.status !== "Ready for Pickup" &&
-                    selected.status !== "Rejected" &&
-                    selected.status !== "Released" && (
-                      <p className="mt-3 text-xs text-muted-foreground">
-                        Payment is collected after the resident is notified that the document is
-                        Ready for Pickup.
-                      </p>
-                    )}
-                  {payment?.status === "Unpaid" && selected.status === "Ready for Pickup" && (
-                    <Button
-                      size="sm"
-                      className="mt-3"
-                      onClick={() => {
-                        recordPayment(selected.id, "Paid");
-                        setNotice("Payment confirmed and official receipt recorded.");
-                      }}
-                    >
-                      <Wallet className="h-4 w-4" />
-                      Confirm Payment
-                    </Button>
-                  )}
                 </section>
                 <section className="border-t border-border pt-5">
                   <label htmlFor="document-template" className="text-sm font-bold text-primary">
@@ -710,17 +680,17 @@ export function DocumentRequestsWorkspace() {
                       Actions available for the current status.
                     </p>
                   </div>
-                  <StatusFlow status={selected.status} paid={paymentCleared} />
+                  <StatusFlow status={selected.status} />
                   <div className="flex flex-wrap gap-2">
-                    {selected.status === "Pending" && (
+                    {selected.status === "Submitted" && (
                       <Button
-                        onClick={() => setStatus("Under Review", "Request moved to Under Review.")}
+                        onClick={() => setStatus("Under review", "Request moved to Under review.")}
                       >
                         <ArrowRight className="h-4 w-4" />
                         Start Review
                       </Button>
                     )}
-                    {selected.status === "Under Review" && (
+                    {selected.status === "Under review" && (
                       <Button
                         onClick={() =>
                           setStatus(
@@ -744,8 +714,8 @@ export function DocumentRequestsWorkspace() {
                           disabled={!prepared}
                           onClick={() =>
                             setStatus(
-                              "Ready for Pickup",
-                              "Request marked Ready for Pickup. The resident was notified in the portal.",
+                              "Ready for pickup",
+                              "Request marked Ready for pickup. A certificate record was issued.",
                             )
                           }
                         >
@@ -754,13 +724,13 @@ export function DocumentRequestsWorkspace() {
                         </Button>
                       </>
                     )}
-                    {selected.status === "Ready for Pickup" && (
-                      <Button disabled={!paymentCleared} onClick={() => setMode("release")}>
+                    {selected.status === "Ready for pickup" && (
+                      <Button onClick={() => setMode("release")}>
                         <PackageCheck className="h-4 w-4" />
                         Mark as Released
                       </Button>
                     )}
-                    {["Pending", "Under Review", "Approved"].includes(selected.status) && (
+                    {["Submitted", "Under review", "Approved"].includes(selected.status) && (
                       <Button
                         variant="outline"
                         className="text-destructive"
@@ -784,30 +754,6 @@ export function DocumentRequestsWorkspace() {
                       Generate the document first to enable Ready for Pickup.
                     </p>
                   )}
-                  {selected.status === "Ready for Pickup" && !paymentCleared && (
-                    <p className="text-xs text-warning">
-                      Payment is {payment?.status ?? "Unpaid"}. Confirm the payment in Payment
-                      Information before marking Released.
-                    </p>
-                  )}
-                  <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted px-3 py-2 text-xs">
-                    <span className="font-semibold">Payment:</span>
-                    <StatusBadge status={payment?.status ?? "Unpaid"} />
-                    {latestNotice && (
-                      <>
-                        <span className="ml-auto text-muted-foreground">
-                          Resident notified {latestNotice.date}
-                          {latestNotice.emailSimulatedAt
-                            ? ` · email simulated ${latestNotice.emailSimulatedAt}`
-                            : ""}
-                        </span>
-                        <Button size="sm" variant="outline" onClick={() => setEmailOpen(true)}>
-                          <Mail className="h-4 w-4" />
-                          Email Preview
-                        </Button>
-                      </>
-                    )}
-                  </div>
                   {mode === "reject" && (
                     <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3">
                       <label
@@ -866,28 +812,21 @@ export function DocumentRequestsWorkspace() {
                     Activity
                   </h3>
                   <ol className="mt-3 space-y-2">
-                    {[...(timelines[selected.id] ?? [])].reverse().map((e) => (
+                    {[...history].reverse().map((e) => (
                       <li
                         key={e.id}
                         className="rounded-md border border-border bg-card px-3 py-2 text-xs"
                       >
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {e.from && (
-                            <>
-                              <StatusBadge status={e.from} />
-                              <span className="text-muted-foreground">→</span>
-                            </>
-                          )}
-                          <StatusBadge status={e.to} />
-                          <span className="ml-auto text-muted-foreground">{e.at}</span>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <p className="font-semibold">{e.action}</p>
+                          <span className="text-muted-foreground">{e.at}</span>
                         </div>
-                        <p className="mt-1 font-semibold">
-                          {e.action}
-                          <span className="font-normal text-muted-foreground"> · {e.by}</span>
-                        </p>
-                        {e.remarks && <p className="mt-1 text-muted-foreground">{e.remarks}</p>}
+                        <p className="mt-0.5 text-muted-foreground">{e.by}</p>
                       </li>
                     ))}
+                    {history.length === 0 && (
+                      <p className="text-xs text-muted-foreground">No activity recorded yet.</p>
+                    )}
                   </ol>
                 </section>
                 {notice && (
@@ -955,37 +894,6 @@ export function DocumentRequestsWorkspace() {
               alt={`Signature of ${selected.resident}`}
               className="w-full rounded-md border border-border bg-background object-contain p-4"
             />
-          </DialogContent>
-        )}
-      </Dialog>
-      <Dialog open={emailOpen && !!latestNotice} onOpenChange={setEmailOpen}>
-        {latestNotice && (
-          <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Email Preview (Simulation)</DialogTitle>
-              <DialogDescription>
-                Review the pickup notice. This prototype has no email service, so nothing is
-                actually delivered.
-              </DialogDescription>
-            </DialogHeader>
-            <PickupEmailPreview notification={latestNotice} />
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {latestNotice.emailSimulatedAt ? (
-                <p className="mr-auto text-xs font-semibold text-success">
-                  Marked as sent (simulated) on {latestNotice.emailSimulatedAt}
-                </p>
-              ) : null}
-              <Button variant="outline" onClick={() => setEmailOpen(false)}>
-                Close
-              </Button>
-              <Button
-                disabled={!latestNotice.email || !!latestNotice.emailSimulatedAt}
-                onClick={() => simulateEmail(latestNotice.id)}
-              >
-                <Mail className="h-4 w-4" />
-                Simulate Send
-              </Button>
-            </div>
           </DialogContent>
         )}
       </Dialog>

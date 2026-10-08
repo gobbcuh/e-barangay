@@ -23,10 +23,8 @@ export const Route = createFileRoute("/my-requests")({
 });
 
 function MyRequests() {
-  const { requests: raw } = useApp();
+  const { requests: raw, user } = useApp();
   const { documents: adminItems } = useAdmin();
-  const { user } = useApp();
-  const { transactions } = useAdmin();
   const extra = adminItems.filter(
     (a) => user && a.resident === user.fullName && !raw.some((r) => r.id === a.id),
   );
@@ -36,10 +34,9 @@ function MyRequests() {
       ...r,
       status: live?.status ?? r.status,
       updatedAt: live?.updatedAt,
-      payment: transactions.find((t) => t.requestId === r.id)?.payment.status,
     };
   });
-  const ready = requests.filter((r) => r.status === "Ready for Pickup");
+  const ready = requests.filter((r) => r.status === "Ready for pickup");
 
   return (
     <div>
@@ -90,12 +87,9 @@ function MyRequests() {
                   {r.updatedAt ? (
                     <p className="text-xs text-muted-foreground">Updated {r.updatedAt}</p>
                   ) : null}
-                  {r.payment ? (
-                    <p className="text-xs text-muted-foreground">Payment: {r.payment}</p>
-                  ) : null}
                 </div>
               </div>
-              {r.status === "Ready for Pickup" ? (
+              {r.status === "Ready for pickup" ? (
                 <p className="mt-3 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground">
                   Pickup notification: Your document is ready at the Barangay Hall.
                 </p>

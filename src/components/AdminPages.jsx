@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   BellRing,
@@ -79,35 +79,23 @@ const actions = [
   },
 ];
 export function AdminDashboard() {
-  const { residents, reports, documents, feedback } = useAdmin();
-  const activities = [
-    {
-      icon: UserRoundCheck,
-      title: "New resident registration",
-      detail: "Ramon Villanueva submitted a PhilSys ID",
-      time: "12 min ago",
-    },
-    {
-      icon: FileText,
-      title: "Document request received",
-      detail: "Raven Rotao requested a Barangay Clearance",
-      time: "34 min ago",
-    },
-    {
-      icon: ClipboardCheck,
-      title: "Problem report updated",
-      detail: "Broken streetlight moved to In Progress",
-      time: "1 hr ago",
-    },
-    {
-      icon: MessageSquareText,
-      title: "New resident feedback",
-      detail: "A 5-star service review was submitted",
-      time: "2 hrs ago",
-    },
-  ];
+  const { residents, reports, documents, timelines } = useAdmin();
+  const activities = useMemo(
+    () =>
+      Object.values(timelines)
+        .flat()
+        .sort((a, b) => (a.at < b.at ? 1 : -1))
+        .slice(0, 6)
+        .map((entry) => ({ icon: History, title: entry.action, detail: entry.by, time: entry.at })),
+    [timelines],
+  );
   const metrics = [
-    { label: "Total Residents", value: "1,284", icon: Users, note: "+18 registered this month" },
+    {
+      label: "Total Residents",
+      value: residents.length,
+      icon: Users,
+      note: `${residents.filter((x) => x.status === "Verified").length} verified`,
+    },
     {
       label: "Pending Verifications",
       value: residents.filter((x) => x.status === "Pending Verification").length,
@@ -116,19 +104,20 @@ export function AdminDashboard() {
     },
     {
       label: "Pending Reports",
-      value: reports.filter((x) => x.status === "Pending").length,
+      value: reports.filter((x) => x.status === "Pending Review").length,
       icon: ClipboardCheck,
       note: "Awaiting assignment",
     },
     {
       label: "Pending Document Requests",
-      value: documents.filter((x) => ["Pending", "Under Review"].includes(String(x.status))).length,
+      value: documents.filter((x) => ["Submitted", "Under review"].includes(String(x.status)))
+        .length,
       icon: FileClock,
       note: "In the processing queue",
     },
     {
       label: "Ready for Pickup",
-      value: documents.filter((x) => x.status === "Ready for Pickup").length,
+      value: documents.filter((x) => x.status === "Ready for pickup").length,
       icon: PackageCheck,
       note: "Residents to be notified",
     },
@@ -142,7 +131,7 @@ export function AdminDashboard() {
         action={
           <div className="flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground">
             <span className="h-2 w-2 rounded-full bg-success" />
-            Live mock data
+            Live Supabase data
           </div>
         }
       />
@@ -163,8 +152,8 @@ export function AdminDashboard() {
             <History className="h-5 w-5 text-gold-strong" />
           </div>
           <div className="divide-y divide-border">
-            {activities.map((item) => (
-              <div key={item.title} className="flex gap-4 px-5 py-4">
+            {activities.map((item, i) => (
+              <div key={`${item.title}-${i}`} className="flex gap-4 px-5 py-4">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent text-primary">
                   <item.icon className="h-[18px] w-[18px]" />
                 </span>
@@ -175,6 +164,11 @@ export function AdminDashboard() {
                 <time className="shrink-0 text-xs text-muted-foreground">{item.time}</time>
               </div>
             ))}
+            {activities.length === 0 && (
+              <p className="px-5 py-8 text-center text-sm text-muted-foreground">
+                No activity recorded yet.
+              </p>
+            )}
           </div>
         </AdminCard>
         <AdminCard className="p-5">
@@ -269,7 +263,11 @@ export function ResidentVerificationPage() {
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState(null);
   const [confirmation, setConfirmation] = useState("");
+  const [remarksDraft, setRemarksDraft] = useState("");
   const selectedResident = residents.find((resident) => resident.id === selectedId);
+  useEffect(() => {
+    setRemarksDraft(selectedResident ? String(selectedResident.remarks ?? "") : "");
+  }, [selectedResident?.id]);
   const filtered = useMemo(
     () =>
       residents.filter(
@@ -281,14 +279,17 @@ export function ResidentVerificationPage() {
   );
   function decide(status) {
     if (!selectedResident) return;
-    updateResident(selectedResident.id, { status, accountActive: status === "Verified" });
+    updateResident(selectedResident.id, { status, remarks: remarksDraft });
     setConfirmation(
       status === "Verified"
-        ? `Account created and activated for ${selectedResident.name}. A mock confirmation is ready.`
-        : status === "Rejected"
-          ? "Registration rejected. The resident account remains inactive."
-          : "Additional information requested. The resident account remains inactive.",
+        ? `${selectedResident.name}'s account is now verified and can sign in.`
+        : "Registration rejected. The resident account remains inactive.",
     );
+  }
+  function saveRemarks() {
+    if (!selectedResident) return;
+    updateResident(selectedResident.id, { remarks: remarksDraft });
+    setConfirmation("Note saved.");
   }
   return (
     <div>
@@ -405,7 +406,6 @@ export function ResidentVerificationPage() {
                     <VerificationField label="Date of Birth" icon={Cake}>
                       {selectedResident.birthday}
                     </VerificationField>
-                    <VerificationField label="Sex">{selectedResident.sex}</VerificationField>
                     <VerificationField label="Contact Number" icon={Phone}>
                       {selectedResident.contact}
                     </VerificationField>
@@ -430,30 +430,11 @@ export function ResidentVerificationPage() {
                     <ShieldCheck className="h-4 w-4" />
                     Identity and Residency Verification
                   </h3>
-                  <VerificationField label="ID Type">{selectedResident.idType}</VerificationField>
-                  <div className="mt-5 grid gap-5 xl:grid-cols-2">
-                    <DocumentPreview
-                      title="Uploaded ID preview"
-                      type={String(selectedResident.idType)}
-                      resident={String(selectedResident.name)}
-                    />
-                    {selectedResident.residencyProof ? (
-                      <DocumentPreview
-                        title="Proof of residency preview"
-                        type={String(selectedResident.residencyProof)}
-                        resident={String(selectedResident.name)}
-                        compact
-                      />
-                    ) : (
-                      <div className="flex min-h-56 flex-col items-center justify-center rounded-md border border-dashed border-input bg-muted/50 px-5 text-center">
-                        <FileImage className="h-7 w-7 text-muted-foreground" />
-                        <p className="mt-2 text-sm font-semibold">No proof of residency provided</p>
-                        <p className="mt-1 max-w-xs text-xs leading-5 text-muted-foreground">
-                          This optional document was not included with the registration.
-                        </p>
-                      </div>
-                    )}
-                  </div>
+                  <p className="rounded-md border border-dashed border-input bg-muted/50 px-4 py-3 text-xs leading-5 text-muted-foreground">
+                    Valid ID and proof of residency are checked in person at the Barangay 902 office
+                    before an account is registered — the portal does not collect or store ID
+                    images.
+                  </p>
                 </section>
               </div>
               <aside className="border-t border-border bg-muted/40 px-5 py-6 sm:px-7 lg:border-l lg:border-t-0 lg:px-5">
@@ -471,50 +452,52 @@ export function ResidentVerificationPage() {
                     </label>
                     <Textarea
                       id="resident-remarks"
-                      value={String(selectedResident.remarks ?? "")}
-                      onChange={(event) =>
-                        updateResident(String(selectedResident.id), { remarks: event.target.value })
-                      }
+                      value={remarksDraft}
+                      onChange={(event) => setRemarksDraft(event.target.value)}
                       placeholder="Record findings or requested details…"
                       className="mt-2 min-h-32 resize-y bg-card"
                     />
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      Mock internal note for this registration.
-                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mt-2"
+                      disabled={remarksDraft === String(selectedResident.remarks ?? "")}
+                      onClick={saveRemarks}
+                    >
+                      <Send className="h-4 w-4" />
+                      Save note
+                    </Button>
                   </div>
                   <div className="mt-6 space-y-2.5 border-t border-border pt-5">
-                    <Button className="w-full" onClick={() => decide("Verified")}>
+                    <Button
+                      className="w-full"
+                      disabled={selectedResident.status === "Verified"}
+                      onClick={() => decide("Verified")}
+                    >
                       <UserCheck className="h-4 w-4" />
                       Approve & Activate Account
                     </Button>
                     <Button
-                      variant="outline"
-                      className="w-full"
-                      onClick={() => decide("Additional Information Required")}
-                    >
-                      <Send className="h-4 w-4" />
-                      Request Additional Information
-                    </Button>
-                    <Button
                       variant="destructive"
                       className="w-full"
+                      disabled={selectedResident.status === "Rejected"}
                       onClick={() => decide("Rejected")}
                     >
                       <UserX className="h-4 w-4" />
                       Reject Registration
                     </Button>
                   </div>
-                  {selectedResident.accountActive && (
+                  {selectedResident.status === "Verified" && (
                     <div className="mt-5 rounded-md border border-success/30 bg-success/10 px-3 py-3 text-xs text-success">
                       <p className="font-bold">Resident account active</p>
                       <p className="mt-1 leading-5">
-                        Mock account access has been created for {selectedResident.email}.
+                        {selectedResident.email} can now sign in to the resident portal.
+                        {selectedResident.residentSince
+                          ? ` Resident since ${new Date(selectedResident.residentSince).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}.`
+                          : ""}
                       </p>
                     </div>
                   )}
-                  <p className="mt-5 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
-                    This demo uses fictional sample data. No ID number is collected or displayed.
-                  </p>
                 </div>
               </aside>
             </div>

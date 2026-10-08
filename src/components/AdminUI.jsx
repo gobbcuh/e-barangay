@@ -33,15 +33,20 @@ export function StatusBadge({ status }) {
     "Published",
     "Approved",
     "Released",
+    "Closed",
     "Paid",
   ].includes(status)
     ? "bg-success/15 text-success"
     : [
+          "Submitted",
           "Pending",
+          "Pending Review",
           "Pending Verification",
+          "Under review",
+          "In Progress",
+          "Referred",
           "New",
           "Needs Review",
-          "Additional Information Required",
           "Unpaid",
         ].includes(status)
       ? "bg-warning/15 text-warning"
