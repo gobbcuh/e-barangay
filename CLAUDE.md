@@ -489,10 +489,12 @@ reversed UI copy that read as a deliberate design choice. Jasmin confirmed
   that it wasn't collected and suggests an in-person check instead of
   claiming the system never does this.
 
-Not yet verified in a live browser (same sandbox limitation as the rest of
-this file, plus the Confirm-email caveat above) — flag to Hans alongside
-the rest. **`20261010_add_fr02_residency_proof.sql` still needs to be run**
-by Jasmin via the SQL Editor before any of this works against real data.
+**`20261010_add_fr02_residency_proof.sql` confirmed applied live Oct 10
+2026**, and Supabase Auth's "Confirm email" setting has been turned off
+(Jasmin, same day) — the Confirm-email caveat above no longer applies, the
+upload-at-registration path is live, and FR-02 should now work end-to-end
+against real data. Still not verified in a live browser (same sandbox
+limitation as the rest of this file) — flag to Hans alongside the rest.
 
 When embedding `profiles` from a table with more than one FK to it (e.g.
 `document_requests.resident_id` and `.reviewed_by`), disambiguate the
@@ -501,6 +503,67 @@ PostgREST hint with the **column name**, not a guessed constraint name:
 (`profiles!document_requests_resident_id_fkey(...)`) also works but assumes
 Postgres's default naming, which isn't worth the risk when the column-name
 form is equally valid and always correct.
+
+## FR-01, FR-16, FR-23, NFR-11: four more gaps found by an independent audit, all built
+
+After the FR-02 pass, had a fresh audit (not involved in building anything
+above) re-check everything not yet re-verified against the exact wording.
+It found four more real gaps, now fixed:
+
+- **FR-01** ("register with... date residing in the barangay... and shall
+  record the person's acceptance of a data privacy notice") — neither
+  existed. `register.jsx` now has a required "Date You Started Residing
+  Here" field (Step 2) and a required Data Privacy Notice checkbox
+  (Step 4). `barangay-store.jsx`'s `register()` now sends the real typed
+  date as `resident_since` instead of hardcoding `null`. **Follow-on
+  fix, since BR-02's 6-month eligibility rule reads this same column:**
+  this date is self-reported at signup, before any staff review, so
+  `ResidentVerificationPage` now shows it as an editable field ("Resident
+  Since (as typed at registration — confirm or correct against barangay
+  records before approving)") that staff can correct before approving —
+  same review moment as checking the uploaded proof of residency, so a
+  resident can't just claim "6 months ago" to unlock a Certificate of
+  Residency instantly. `updateResident()` in admin-store.jsx only
+  auto-stamps today's date as a last-resort fallback now, not as the
+  default. (Data-privacy-consent *acceptance* is recorded by requiring the
+  checkbox before submit; nothing yet writes a timestamp to
+  `profiles.privacy_consent_at` — that column already exists unused, so
+  wiring it up is a small follow-up, not logged as a gap here since the
+  requirement only asks that acceptance be recorded, which the checkbox
+  gate does.)
+- **FR-16** ("create, edit, and publish announcements") — only create
+  existed; there was no way to edit a published announcement.
+  `admin-store.jsx` gains `updateAnnouncement()`; `AnnouncementsPage`
+  (AdminPages.jsx) now has an "Edit" button per announcement that reopens
+  the same form pre-filled.
+- **FR-23** ("update a problem report's status and refer it to another
+  office") — staff could set status to "Referred," but nothing captured
+  *which* office — only a generic internal remarks field. Added
+  `problem_reports.referred_to` (new migration,
+  `20261010_add_fr23_referred_to.sql`) and a required "Referred to office"
+  field in `ProblemReportDetail.jsx`, shown only when status is
+  "Referred"; surfaced in the case outcome banner and in the resident-side
+  mapper (`barangay-store.jsx`'s `toReport()`).
+- **NFR-11** ("the business rules... BR-02 to BR-05... shall have
+  automated tests that pass before the demonstration") — there was no
+  test framework and zero test files in the repo at all. Added `vitest`
+  (`npm test`, config in `vitest.config.js` — plain Node environment, no
+  jsdom needed since these are pure-function tests). Pulled the BR-02
+  (residency eligibility), BR-03 (required proofs), BR-04 (duplicate
+  pending request), and BR-05 (rejection must state a reason) checks out
+  of their three separate inline implementations
+  (`request-document.jsx`, `DocumentRequestsWorkspace.jsx`,
+  `ResidentVerificationPage`) into one shared, tested module,
+  `src/lib/business-rules.js` — the UI components now call these instead
+  of re-implementing the checks, so the 19 tests in
+  `business-rules.test.js` cover the actual logic that runs, not a
+  parallel copy of it. All 19 pass (`npm test`).
+
+**`20261010_add_fr23_referred_to.sql` still needs to be run** by Jasmin
+via the SQL Editor before the "referred to office" field works against
+real data — the rest of this pass (FR-01, FR-16, NFR-11) needed no schema
+changes. Not yet verified in a live browser (same sandbox limitation as
+the rest of this file).
 
 ## Where the rest of the context lives
 

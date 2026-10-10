@@ -27,6 +27,7 @@ import {
   UserX,
 } from "lucide-react";
 import { peso, useAdmin } from "@/lib/admin-store";
+import { checkRejectionReason } from "@/lib/business-rules";
 import {
   AdminCard,
   AdminPageHeader,
@@ -230,9 +231,15 @@ export function ResidentVerificationPage() {
   const [confirmation, setConfirmation] = useState("");
   const [remarksDraft, setRemarksDraft] = useState("");
   const [rejectError, setRejectError] = useState("");
+  const [residentSinceDraft, setResidentSinceDraft] = useState("");
   const selectedResident = residents.find((resident) => resident.id === selectedId);
   useEffect(() => {
     setRemarksDraft(selectedResident ? String(selectedResident.remarks ?? "") : "");
+    // BR-02 eligibility runs off this date, and it's self-reported at
+    // registration (FR-01) — staff can correct it here against barangay
+    // records before approving, same spirit as reviewing the uploaded
+    // proof of residency.
+    setResidentSinceDraft(selectedResident?.residentSince ?? "");
     setRejectError("");
   }, [selectedResident?.id]);
   const filtered = useMemo(
@@ -250,12 +257,16 @@ export function ResidentVerificationPage() {
     // rejection already enforces this (DocumentRequestsWorkspace.jsx's
     // confirmReject); this page's reject path didn't, so admin remarks
     // could be left blank on a rejected registration.
-    if (status === "Rejected" && !remarksDraft.trim()) {
+    if (status === "Rejected" && !checkRejectionReason(remarksDraft).ok) {
       setRejectError("A rejection reason is required — add it to Admin Remarks above.");
       return;
     }
     setRejectError("");
-    updateResident(selectedResident.id, { status, remarks: remarksDraft });
+    updateResident(selectedResident.id, {
+      status,
+      remarks: remarksDraft,
+      residentSince: residentSinceDraft || null,
+    });
     setConfirmation(
       status === "Verified"
         ? `${selectedResident.name}'s account is now verified and can sign in.`
@@ -444,6 +455,22 @@ export function ResidentVerificationPage() {
                   <div className="mt-5">
                     <label
                       className="text-xs font-bold uppercase text-muted-foreground"
+                      htmlFor="resident-since"
+                    >
+                      Resident Since (as typed at registration — confirm or correct against barangay
+                      records before approving)
+                    </label>
+                    <input
+                      id="resident-since"
+                      type="date"
+                      value={residentSinceDraft ?? ""}
+                      onChange={(event) => setResidentSinceDraft(event.target.value)}
+                      className="mt-2 w-full rounded-md border border-border bg-card px-3 py-2 text-sm text-foreground"
+                    />
+                  </div>
+                  <div className="mt-5">
+                    <label
+                      className="text-xs font-bold uppercase text-muted-foreground"
                       htmlFor="resident-remarks"
                     >
                       Admin Remarks
@@ -615,24 +642,48 @@ export function ProblemReportsPage() {
   );
 }
 export function AnnouncementsPage() {
-  const { announcements, addAnnouncement } = useAdmin();
+  const { announcements, addAnnouncement, updateAnnouncement } = useAdmin();
   const statusFilter = useStatusFilter();
   const [open, setOpen] = useState(false);
+  // null = creating a new one; an announcement's id = editing that one.
+  const [editingId, setEditingId] = useState(null);
   const [notice, setNotice] = useState("");
+  const [formError, setFormError] = useState("");
   const visible = announcements.filter(
     (item) => !statusFilter || String(item.status) === statusFilter,
   );
-  function submit(event) {
+  const editingItem = editingId ? announcements.find((item) => item.id === editingId) : null;
+
+  function openNew() {
+    setEditingId(null);
+    setFormError("");
+    setOpen((value) => (editingId ? true : !value));
+  }
+  function openEdit(item) {
+    setEditingId(item.id);
+    setFormError("");
+    setOpen(true);
+  }
+  async function submit(event) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    addAnnouncement(
-      String(data.get("title")),
-      String(data.get("category")),
-      String(data.get("description")),
-    );
+    const title = String(data.get("title"));
+    const category = String(data.get("category"));
+    const description = String(data.get("description"));
+    if (editingId) {
+      const result = await updateAnnouncement(editingId, title, category, description);
+      if (!result?.ok) {
+        setFormError(result?.error ?? "Failed to save changes. Please try again.");
+        return;
+      }
+      setNotice("Announcement updated successfully.");
+    } else {
+      await addAnnouncement(title, category, description);
+      setNotice("Announcement published successfully.");
+    }
     event.currentTarget.reset();
     setOpen(false);
-    setNotice("Announcement published successfully.");
+    setEditingId(null);
   }
   return (
     <div>
@@ -641,7 +692,7 @@ export function AnnouncementsPage() {
         title="Announcements"
         description="Publish timely information and advisories for Barangay 902 residents."
         action={
-          <Button onClick={() => setOpen((value) => !value)}>
+          <Button onClick={openNew}>
             <Megaphone className="h-4 w-4" />
             New announcement
           </Button>
@@ -658,12 +709,16 @@ export function AnnouncementsPage() {
       )}
       {open && (
         <AdminCard className="mb-6 p-5">
-          <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+          <h2 className="mb-4 text-sm font-bold text-primary">
+            {editingId ? "Edit announcement" : "New announcement"}
+          </h2>
+          <form key={editingId ?? "new"} onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-semibold">
               Title
               <input
                 name="title"
                 required
+                defaultValue={editingItem?.title ?? ""}
                 className="mt-2 h-11 w-full rounded-md border border-input bg-background px-3"
               />
             </label>
@@ -671,6 +726,7 @@ export function AnnouncementsPage() {
               Category
               <select
                 name="category"
+                defaultValue={editingItem?.category ?? "Advisory"}
                 className="mt-2 h-11 w-full rounded-md border border-input bg-background px-3"
               >
                 <option>Advisory</option>
@@ -683,12 +739,20 @@ export function AnnouncementsPage() {
               <textarea
                 name="description"
                 required
+                defaultValue={editingItem?.description ?? ""}
                 className="mt-2 min-h-28 w-full rounded-md border border-input bg-background p-3"
               />
             </label>
+            {formError && <p className="text-xs text-destructive sm:col-span-2">{formError}</p>}
             <div className="flex gap-2 sm:col-span-2">
-              <Button type="submit">Publish announcement</Button>
-              <Button variant="outline" onClick={() => setOpen(false)}>
+              <Button type="submit">{editingId ? "Save changes" : "Publish announcement"}</Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setOpen(false);
+                  setEditingId(null);
+                }}
+              >
                 Cancel
               </Button>
             </div>
@@ -702,7 +766,12 @@ export function AnnouncementsPage() {
               <span className="flex h-10 w-10 items-center justify-center rounded-md bg-accent text-primary">
                 <BellRing className="h-5 w-5" />
               </span>
-              <StatusBadge status={String(item.status)} />
+              <div className="flex items-center gap-2">
+                <StatusBadge status={String(item.status)} />
+                <Button variant="outline" size="sm" onClick={() => openEdit(item)}>
+                  Edit
+                </Button>
+              </div>
             </div>
             <p className="mt-4 text-xs font-bold uppercase text-gold-strong">{item.category}</p>
             <h2 className="mt-1 text-lg font-bold">{item.title}</h2>

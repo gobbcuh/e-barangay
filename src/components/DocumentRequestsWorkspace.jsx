@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { peso, useAdmin } from "@/lib/admin-store";
+import { checkRejectionReason } from "@/lib/business-rules";
 import { FileSignature, Maximize2, History } from "lucide-react";
 import {
   AdminCard,
@@ -347,8 +348,9 @@ export function DocumentRequestsWorkspace() {
     setNotice(message);
   }
   function confirmReject() {
-    if (!reason.trim()) {
-      setReasonError("A rejection reason is required.");
+    const check = checkRejectionReason(reason);
+    if (!check.ok) {
+      setReasonError(check.reason);
       return;
     }
     setStatus(

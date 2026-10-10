@@ -15,6 +15,12 @@ import {
 } from "lucide-react";
 import { useApp } from "@/lib/barangay-store";
 import { calculateAge } from "@/lib/resident-age";
+import {
+  splitProofs,
+  checkRequiredProofs,
+  checkDuplicatePending,
+  checkResidencyEligibility,
+} from "@/lib/business-rules";
 import BirthdayPicker, { formatBirthday } from "@/components/BirthdayPicker";
 import {
   Button,
@@ -49,34 +55,7 @@ export const Route = createFileRoute("/request-document")({
   component: RequestDocument,
 });
 
-// document_types.required_proofs is a free-text field (e.g. "Valid ID,
-// Proof of residency") — split it for display as a checklist.
-const splitProofs = (value) =>
-  String(value ?? "")
-    .split(/[,;\n]/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
 const formatFee = (fee) => (Number(fee) > 0 ? `PHP ${Number(fee).toFixed(2)}` : "Free of charge");
-
-// FR-09: "reject a submission and state the reason when... a request of the
-// same type is already pending" — these are the statuses that still count
-// as pending for that check (mirrors DOCUMENT_STATUSES' pre-decision range).
-const PENDING_STATUSES = ["Submitted", "Under review"];
-
-// BR-02: "A Certificate of Residency is issued only to a person who has
-// resided in the barangay for at least six months" — generalized via
-// document_types.minimum_residency_months so any future document type with
-// a residency requirement is covered the same way, not just this one.
-function monthsResident(residentSince) {
-  if (!residentSince) return 0;
-  const since = new Date(residentSince);
-  if (Number.isNaN(since.getTime())) return 0;
-  const now = new Date();
-  let months = (now.getFullYear() - since.getFullYear()) * 12 + (now.getMonth() - since.getMonth());
-  if (now.getDate() < since.getDate()) months -= 1;
-  return Math.max(0, months);
-}
 
 function SectionCard({ step, title, description, icon: Icon, children, action }) {
   return (
@@ -241,24 +220,29 @@ function RequestDocument() {
     if (!signature) next.signature = "Your digital signature is required.";
     if (!confirmed) next.confirmed = "Please confirm that your information is correct.";
 
-    // FR-09 / BR-03: "a request cannot be submitted without [its required
-    // proofs]." Checked once a document type is actually selected, so the
-    // generic "select a document type" error above isn't piled on.
-    if (info && splitProofs(info.required_proofs).length > 0 && proofFiles.length === 0) {
-      next.proofFiles = `Please upload the required proof(s): ${splitProofs(info.required_proofs).join(", ")}.`;
-    }
-    // FR-09 / BR-04: "a request of the same type is already pending."
-    if (info && requests.some((r) => r.type === info.name && PENDING_STATUSES.includes(r.status))) {
-      next.type = `You already have a pending ${info.name} request. Please wait for a decision, or cancel it, before submitting another.`;
-    }
-    // FR-09 / BR-02: "an eligibility rule is not met" — generalized residency
-    // eligibility via document_types.minimum_residency_months.
-    if (
-      info &&
-      info.minimum_residency_months &&
-      monthsResident(user.resident_since) < info.minimum_residency_months
-    ) {
-      next.type = `${info.name} requires at least ${info.minimum_residency_months} months of residency in the barangay. Your account doesn't yet meet this.`;
+    // FR-09 / BR-02, BR-03, BR-04 — shared, unit-tested implementations in
+    // business-rules.js (see business-rules.test.js for NFR-11). Checked
+    // once a document type is actually selected, so the generic "select a
+    // document type" error above isn't piled on.
+    if (info) {
+      const proofsCheck = checkRequiredProofs({
+        requiredProofs: info.required_proofs,
+        proofCount: proofFiles.length,
+      });
+      if (!proofsCheck.ok) next.proofFiles = proofsCheck.reason;
+
+      const duplicateCheck = checkDuplicatePending({
+        documentName: info.name,
+        existingRequests: requests,
+      });
+      if (!duplicateCheck.ok) next.type = duplicateCheck.reason;
+
+      const eligibilityCheck = checkResidencyEligibility({
+        documentName: info.name,
+        minimumResidencyMonths: info.minimum_residency_months,
+        residentSince: user.resident_since,
+      });
+      if (!eligibilityCheck.ok) next.type = eligibilityCheck.reason;
     }
 
     setErrors(next);

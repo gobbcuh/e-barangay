@@ -69,11 +69,13 @@ const EMPTY = {
   address: "",
   Roads: "",
   landmark: "",
+  residentSince: "",
   idType: "",
   idNumber: "",
   proofFile: null,
   password: "",
   confirmPassword: "",
+  privacyConsent: false,
 };
 
 const STEPS = [
@@ -160,6 +162,10 @@ function Register() {
     if (target === 2) {
       if (!form.address.trim()) next.address = "Complete address is required.";
       if (!form.Roads) next.Roads = "Please select your Roads or sitio.";
+      if (!form.residentSince)
+        next.residentSince = "Please enter the date you started residing in the barangay.";
+      else if (isFutureDate(form.residentSince))
+        next.residentSince = "This date cannot be in the future.";
     }
     if (target === 3) {
       if (!form.idType) next.idType = "Please select a valid ID type.";
@@ -171,6 +177,8 @@ function Register() {
     if (target === 4) {
       if (form.password.length < 8) next.password = "Password must be at least 8 characters.";
       if (form.password !== form.confirmPassword) next.confirmPassword = "Passwords do not match.";
+      if (!form.privacyConsent)
+        next.privacyConsent = "You must accept the Data Privacy Notice to create an account.";
     }
     return next;
   };
@@ -214,10 +222,12 @@ function Register() {
       address: form.address.trim(),
       Roads: form.Roads,
       landmark: form.landmark.trim(),
+      residentSince: form.residentSince,
       validId: `${form.idType} — ${form.idNumber.trim()}`,
       idType: form.idType,
       idNumber: form.idNumber.trim(),
       proofFile: form.proofFile,
+      privacyConsent: form.privacyConsent,
       password: form.password,
     });
 
@@ -375,6 +385,10 @@ function Register() {
                     placeholder="e.g. near Barangay Hall"
                   />
                 </Field>
+
+                <Field label="Date You Started Residing Here" error={errors.residentSince}>
+                  <Input type="date" value={form.residentSince} onChange={set("residentSince")} />
+                </Field>
               </div>
             </Card>
           ) : null}
@@ -449,6 +463,10 @@ function Register() {
                   <SummaryRow label="Streets or Roads" value={form.Roads} />
                   <SummaryRow label="Nearest Landmark" value={form.landmark} />
                   <SummaryRow
+                    label="Resident Since"
+                    value={form.residentSince ? formatBirthday(form.residentSince) : ""}
+                  />
+                  <SummaryRow
                     label="Valid ID"
                     value={form.idType && form.idNumber ? `${form.idType} — ${form.idNumber}` : ""}
                   />
@@ -488,6 +506,28 @@ function Register() {
                     Prototype registration only. Your account will be created with a "Pending
                     Verification" status and can only sign in after the barangay office approves it.
                   </p>
+                </div>
+
+                <div className="mt-4">
+                  <label className="flex items-start gap-2.5 text-sm text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={form.privacyConsent}
+                      onChange={(e) => {
+                        setForm((prev) => ({ ...prev, privacyConsent: e.target.checked }));
+                        setErrors((prev) => ({ ...prev, privacyConsent: undefined }));
+                      }}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-border text-secondary focus:ring-secondary/20"
+                    />
+                    <span>
+                      I have read and agree to the <strong>Data Privacy Notice</strong>: the
+                      information I provide will be collected and used by Barangay 902 solely for
+                      resident verification and the barangay services I request.
+                    </span>
+                  </label>
+                  {errors.privacyConsent ? (
+                    <p className="mt-1.5 text-xs text-destructive">{errors.privacyConsent}</p>
+                  ) : null}
                 </div>
               </Card>
             </>

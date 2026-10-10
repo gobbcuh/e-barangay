@@ -116,6 +116,7 @@ function toReport(row, photoUrl) {
     status: row.status,
     priority: row.priority,
     remarks: row.remarks,
+    referredTo: row.referred_to,
     date: row.submitted_at?.slice(0, 10),
   };
 }
@@ -439,8 +440,12 @@ export function AppProvider({ children }) {
           full_name: data.fullName,
           date_of_birth: data.birthday,
           address: data.address,
-          // Not collected at signup; staff set it during verification (later stage).
-          resident_since: null,
+          // FR-01: the date the resident says they started residing here,
+          // as typed at registration — self-reported, not staff-verified.
+          // Staff verification (admin-store.jsx's updateResident) only
+          // backfills this if it's somehow still empty; it no longer
+          // overwrites a real self-reported date.
+          resident_since: data.residentSince || null,
           contact_number: data.contact,
         },
       },

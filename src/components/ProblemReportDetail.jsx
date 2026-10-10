@@ -98,6 +98,7 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
   const [status, setStatus] = useState("");
   const [priority, setPriority] = useState("");
   const [remarks, setRemarks] = useState("");
+  const [referredTo, setReferredTo] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -107,6 +108,7 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
     setStatus(String(report.status));
     setPriority(String(report.priority ?? "Medium"));
     setRemarks(String(report.remarks ?? ""));
+    setReferredTo(String(report.referredTo ?? ""));
     setError("");
     setSuccess("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -119,7 +121,8 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
   const dirty =
     status !== report.status ||
     priority !== (report.priority ?? "Medium") ||
-    remarks !== String(report.remarks ?? "");
+    remarks !== String(report.remarks ?? "") ||
+    referredTo !== String(report.referredTo ?? "");
   function save() {
     setSuccess("");
     if ((status === "Resolved" || status === "Closed") && !remarks.trim()) {
@@ -128,6 +131,12 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
           ? "A resolution remark is required before marking this report as Resolved."
           : "Please state the reason for closing this report.",
       );
+      return;
+    }
+    // FR-23: "refer it to another office" — the office being referred to
+    // has to actually be named, not just implied by the status.
+    if (status === "Referred" && !referredTo.trim()) {
+      setError("Please name the office this report is being referred to.");
       return;
     }
     setError("");
@@ -139,7 +148,12 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
   }
   function commit() {
     const statusChanged = status !== report.status;
-    updateReport(String(report.id), { status, remarks: remarks.trim(), priority });
+    updateReport(String(report.id), {
+      status,
+      remarks: remarks.trim(),
+      priority,
+      referredTo: status === "Referred" ? referredTo.trim() : "",
+    });
     setConfirming(false);
     setSuccess(
       statusChanged
@@ -330,6 +344,9 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
                     <p className="mt-3 flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive">
                       <XCircle className="h-4 w-4" />
                       Outcome: {report.status}
+                      {report.status === "Referred" && report.referredTo
+                        ? ` — ${report.referredTo}`
+                        : ""}
                     </p>
                   )}
                 </section>
@@ -391,6 +408,28 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
                       </Select>
                     </div>
                   </div>
+                  {status === "Referred" && (
+                    <div>
+                      <label
+                        htmlFor="referred-to"
+                        className="text-xs font-bold uppercase text-muted-foreground"
+                      >
+                        Referred to office (required)
+                      </label>
+                      <input
+                        id="referred-to"
+                        type="text"
+                        value={referredTo}
+                        onChange={(e) => {
+                          setReferredTo(e.target.value);
+                          setError("");
+                          setSuccess("");
+                        }}
+                        placeholder="e.g. Barangay Engineering Office, MMDA, City ENRO"
+                        className="mt-1.5 h-10 w-full rounded-md border border-input bg-card px-3 text-sm"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label
                       htmlFor="admin-remarks"

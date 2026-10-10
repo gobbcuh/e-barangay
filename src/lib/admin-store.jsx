@@ -211,6 +211,8 @@ async function toAdminReport(row) {
     status: row.status,
     priority: row.priority,
     remarks: row.remarks ?? "",
+    // FR-23: which office a "Referred" report was sent to.
+    referredTo: row.referred_to ?? "",
     date: formatDate(row.submitted_at),
     reportedAt: formatDateTime(row.submitted_at),
     updatedAt: formatDateTime(row.submitted_at),
@@ -602,20 +604,25 @@ export function AdminProvider({ children }) {
     [fetchAuditLog],
   );
 
-  // updates: { status?: 'verified'|'rejected', remarks?: string }. Approving
-  // also stamps resident_since (see Backlog: "Capture resident_since during
-  // staff verification, not self-registration" — self-reported dates could
-  // be used to unlock document eligibility early, so this is the one place
-  // it gets set).
+  // updates: { status?: 'verified'|'rejected', remarks?: string,
+  // residentSince?: string|null }. FR-01 now collects resident_since as a
+  // self-reported date at registration; BR-02's 6-month eligibility rule
+  // runs off this same column, so staff gets to confirm/correct it here
+  // (ResidentVerificationPage) against barangay records before approving —
+  // same review step as checking the uploaded proof of residency. Falls
+  // back to today's date only if it's somehow still empty at approval.
   const updateResident = useCallback(
     async (id, updates) => {
       const target = residents.find((r) => r.id === id);
       if (!target) return;
       const patch = {};
       if (updates.remarks !== undefined) patch.verification_note = updates.remarks;
+      if (updates.residentSince !== undefined) patch.resident_since = updates.residentSince;
       if (updates.status === "Verified") {
         patch.verification_status = "verified";
-        if (!target.residentSince) patch.resident_since = new Date().toISOString().slice(0, 10);
+        if (!updates.residentSince && !target.residentSince) {
+          patch.resident_since = new Date().toISOString().slice(0, 10);
+        }
       } else if (updates.status === "Rejected") {
         patch.verification_status = "rejected";
       }
@@ -860,7 +867,8 @@ export function AdminProvider({ children }) {
     [documents, fetchDocuments, logAction, admin],
   );
 
-  // updates: { status?: one of REPORT_STATUSES, remarks?: string, priority?: one of REPORT_PRIORITIES }
+  // updates: { status?: one of REPORT_STATUSES, remarks?: string, priority?:
+  // one of REPORT_PRIORITIES, referredTo?: string }
   const updateReport = useCallback(
     async (id, updates) => {
       const target = reports.find((r) => r.id === id);
@@ -868,6 +876,7 @@ export function AdminProvider({ children }) {
       const patch = {};
       if (updates.remarks !== undefined) patch.remarks = updates.remarks;
       if (updates.priority !== undefined) patch.priority = updates.priority;
+      if (updates.referredTo !== undefined) patch.referred_to = updates.referredTo || null;
       if (updates.status) {
         patch.status = updates.status;
         patch.reviewed_by = adminIdRef.current;
@@ -899,6 +908,30 @@ export function AdminProvider({ children }) {
       }
       setAnnouncements((items) => [toAnnouncement(data), ...items]);
       await logAction(`Published announcement: ${title}`, "announcements", data.id);
+    },
+    [logAction],
+  );
+
+  // FR-16: "create, edit, and publish announcements" — addAnnouncement
+  // above only ever covered create+publish (there's no draft state, every
+  // row is published immediately). This is the missing "edit" half.
+  const updateAnnouncement = useCallback(
+    async (id, title, category, description) => {
+      const { data, error } = await supabase
+        .from("announcements")
+        .update({ title, category, body: description })
+        .eq("id", id)
+        .select("*")
+        .single();
+      if (error) {
+        console.error("Failed to update announcement", error);
+        return { ok: false, error: error.message };
+      }
+      setAnnouncements((items) =>
+        items.map((item) => (item.id === id ? toAnnouncement(data) : item)),
+      );
+      await logAction(`Edited announcement: ${title}`, "announcements", id);
+      return { ok: true };
     },
     [logAction],
   );
@@ -1067,6 +1100,7 @@ export function AdminProvider({ children }) {
       markFeedback,
       addFeedback,
       addAnnouncement,
+      updateAnnouncement,
       updateAdmin,
     }),
     [
@@ -1098,6 +1132,7 @@ export function AdminProvider({ children }) {
       markFeedback,
       addFeedback,
       addAnnouncement,
+      updateAnnouncement,
       updateAdmin,
     ],
   );
