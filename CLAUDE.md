@@ -261,6 +261,9 @@ Backlog audit:
 - **FR-19** (resident cancels own pending request) — `cancelRequest()` in
   barangay-store.jsx + `supabase/migrations/20261010_add_fr19_cancel_request.sql`
   (adds `'Cancelled'` status + a narrow resident-only RLS policy).
+  **Confirmed applied live Oct 10 2026** (Jasmin ran it via the SQL Editor —
+  "Success. No rows returned."), so cancelling a request should now work
+  end-to-end against real data.
 - **BR-08 / FR-27** (guardian linking document for minor requests) — a
   required file upload when "filed on behalf of a minor" is checked in
   request-document.jsx, stored as its own `proofs` row tagged
@@ -386,10 +389,12 @@ read from (by the resident-facing `request-document.jsx`); there was no
 
 No delete/archive — `document_types` has no soft-delete column and
 existing `document_requests` rows FK to it, so removing a type isn't in
-scope here; only create and edit. Not yet verified in a live browser
-(same sandbox limitation as the rest of this file), and the new RLS
-migration hasn't been run yet either — flag both to Hans/Jasmin alongside
-the rest.
+scope here; only create and edit. **`20261010_add_document_types_admin_rls.sql`
+confirmed applied live Oct 10 2026** (Jasmin ran it via the SQL Editor —
+"Success. No rows returned."), so admin create/edit on `/admin/document-types`
+should now work end-to-end against real data. Still not yet verified in a
+live browser (same sandbox limitation as the rest of this file) — flag to
+Hans alongside the rest.
 
 When embedding `profiles` from a table with more than one FK to it (e.g.
 `document_requests.resident_id` and `.reviewed_by`), disambiguate the
