@@ -251,7 +251,7 @@ export function ResidentVerificationPage() {
       ),
     [residents, query, statusFilter],
   );
-  function decide(status) {
+  async function decide(status) {
     if (!selectedResident) return;
     // BR-05 / FR-03: "a rejection shall state a reason" — document request
     // rejection already enforces this (DocumentRequestsWorkspace.jsx's
@@ -262,20 +262,33 @@ export function ResidentVerificationPage() {
       return;
     }
     setRejectError("");
-    updateResident(selectedResident.id, {
+    setConfirmation("");
+    const result = await updateResident(selectedResident.id, {
       status,
       remarks: remarksDraft,
       residentSince: residentSinceDraft || null,
     });
+    // updateResident now reports whether the write actually happened — if
+    // it didn't, say so instead of showing a success banner for a decision
+    // that never saved.
+    if (!result?.ok) {
+      setRejectError(result?.error ?? "Something went wrong — the decision was not saved.");
+      return;
+    }
     setConfirmation(
       status === "Verified"
         ? `${selectedResident.name}'s account is now verified and can sign in.`
         : "Registration rejected. The resident account remains inactive.",
     );
   }
-  function saveRemarks() {
+  async function saveRemarks() {
     if (!selectedResident) return;
-    updateResident(selectedResident.id, { remarks: remarksDraft });
+    setRejectError("");
+    const result = await updateResident(selectedResident.id, { remarks: remarksDraft });
+    if (!result?.ok) {
+      setRejectError(result?.error ?? "The note could not be saved. Please try again.");
+      return;
+    }
     setConfirmation("Note saved.");
   }
   return (
@@ -678,7 +691,11 @@ export function AnnouncementsPage() {
       }
       setNotice("Announcement updated successfully.");
     } else {
-      await addAnnouncement(title, category, description);
+      const result = await addAnnouncement(title, category, description);
+      if (!result?.ok) {
+        setFormError(result?.error ?? "Failed to publish. Please try again.");
+        return;
+      }
       setNotice("Announcement published successfully.");
     }
     event.currentTarget.reset();

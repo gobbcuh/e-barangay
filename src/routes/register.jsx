@@ -236,6 +236,19 @@ function Register() {
       setStep(1);
       return;
     }
+    // If the proof-of-residency upload itself failed, the account was still
+    // created (see register()'s comment in barangay-store.jsx) — but the
+    // resident needs to actually see that warning, not just the generic
+    // "pending verification" success message. Handed across this redirect
+    // via sessionStorage (not a URL param) so the message text doesn't end
+    // up in the address bar or browser history.
+    if (result.warning) {
+      try {
+        sessionStorage.setItem("eb-registration-warning", result.warning);
+      } catch {
+        /* storage unavailable — the generic success message still shows */
+      }
+    }
     // Prototype: new accounts stay pending until an admin verifies them.
     navigate({ to: "/", search: { registered: "1" } });
   };

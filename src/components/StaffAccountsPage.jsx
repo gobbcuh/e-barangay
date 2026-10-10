@@ -84,6 +84,14 @@ export function StaffAccountsPage() {
           {notice}
         </p>
       )}
+      {error && !open && (
+        <p
+          role="alert"
+          className="mb-5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          {error}
+        </p>
+      )}
       {open && (
         <AdminCard className="mb-6 p-5">
           <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
@@ -197,7 +205,15 @@ export function StaffAccountsPage() {
                         ? "You can't deactivate the account you're signed in with"
                         : undefined
                     }
-                    onClick={() => toggleStaffActive(account.id, !account.isActive)}
+                    onClick={async () => {
+                      setError("");
+                      const result = await toggleStaffActive(account.id, !account.isActive);
+                      if (!result?.ok) {
+                        setError(
+                          result?.error ?? "Could not update this account. Please try again.",
+                        );
+                      }
+                    }}
                   >
                     {account.isActive ? "Deactivate" : "Reactivate"}
                   </Button>

@@ -20,6 +20,10 @@ export const ACCOUNT_STATUS = {
 };
 
 const INVALID_LOGIN = "Incorrect email address or password. Please try again.";
+// Same purpose as admin-store.jsx's GENERIC_SAVE_ERROR: a safe fallback that
+// never shows a raw Postgres/Supabase Auth error string to a resident.
+const GENERIC_ERROR =
+  "Something went wrong. Please try again — if it keeps happening, let the barangay office know.";
 
 // Load the profiles row that belongs to a Supabase Auth user.
 async function fetchProfile(authUserId) {
@@ -388,7 +392,7 @@ export function AppProvider({ children }) {
       }
       return {
         ok: false,
-        error: error.code === "invalid_credentials" ? INVALID_LOGIN : error.message,
+        error: error.code === "invalid_credentials" ? INVALID_LOGIN : GENERIC_ERROR,
       };
     }
 
@@ -456,7 +460,7 @@ export function AppProvider({ children }) {
         error:
           error.code === "user_already_exists"
             ? "This email is already registered."
-            : error.message,
+            : GENERIC_ERROR,
       };
     }
     // With email confirmation on, Supabase hides duplicates by returning a user with no identities.
@@ -474,6 +478,14 @@ export function AppProvider({ children }) {
     // confirmation is off, so this is the normal path; if that assumption
     // changes, this upload needs to move to a one-time "finish your
     // registration" step after first sign-in instead.
+    // If the proof upload or the privacy-consent/ID-info write fails, the
+    // account still needs to exist (so the resident isn't blocked and staff
+    // can follow up) — but silently saying "Account created" when a
+    // *required* file never actually saved would leave the resident with
+    // no idea their registration is incomplete. This warning string is
+    // returned to register.jsx, which shows it alongside the normal
+    // "pending verification" success message instead of hiding it.
+    let proofWarning = null;
     if (result.session) {
       try {
         // FR-01: "shall record the person's acceptance of a data privacy
@@ -495,17 +507,23 @@ export function AppProvider({ children }) {
           .from("profiles")
           .update(patch)
           .eq("owner_id", result.user.id);
-        if (proofError) console.error("Failed to save proof of residency", proofError);
+        if (proofError) {
+          console.error("Failed to save proof of residency", proofError);
+          proofWarning =
+            "Your account was created, but we couldn't save your proof of residency. Please bring it (or re-upload it) when you visit the Barangay 902 office, or try registering again.";
+        }
       } catch (uploadError) {
         // Don't fail the whole registration over a storage hiccup — the
         // account still needs to exist so staff can follow up.
         console.error("Failed to upload proof of residency", uploadError);
+        proofWarning =
+          "Your account was created, but we couldn't save your proof of residency. Please bring it (or re-upload it) when you visit the Barangay 902 office, or try registering again.";
       }
     }
 
     // New residents stay signed out until the barangay office verifies them.
     if (result.session) await supabase.auth.signOut();
-    return { ok: true, user: result.user };
+    return { ok: true, user: result.user, warning: proofWarning };
   }, []);
 
   // FR-24: real password recovery. Supabase emails a link that lands on
@@ -519,7 +537,7 @@ export function AppProvider({ children }) {
     const { error } = await supabase.auth.resetPasswordForEmail(trimmed, {
       redirectTo: `${window.location.origin}/reset-password`,
     });
-    if (error) return { ok: false, error: error.message };
+    if (error) return { ok: false, error: GENERIC_ERROR };
     // Supabase intentionally doesn't reveal whether the email exists, to
     // avoid leaking which addresses are registered residents.
     return {
@@ -637,6 +655,13 @@ export function AppProvider({ children }) {
       if (insertResult.error) throw insertResult.error;
       const row = insertResult.data;
 
+      // If a proof or the guardian-linking document fails to attach, the
+      // request itself has already been submitted (it has its own
+      // reference number) — but silently returning as if everything
+      // attached would leave the resident, and staff reviewing BR-03/BR-08,
+      // unaware a required file is actually missing. Collected into a
+      // `warning` on the returned request instead of only logging it.
+      let proofWarning = null;
       const proofFiles = Array.from(data.proofFiles ?? []);
       if (proofFiles.length) {
         const proofRows = [];
@@ -649,7 +674,10 @@ export function AppProvider({ children }) {
           });
         }
         const { error: proofsError } = await supabase.from("proofs").insert(proofRows);
-        if (proofsError) console.error("Failed to save proof records", proofsError);
+        if (proofsError) {
+          console.error("Failed to save proof records", proofsError);
+          proofWarning = `Your request ${referenceNumber} was submitted, but we couldn't save your supporting documents. Please bring them when you follow up, or contact the Barangay 902 office.`;
+        }
       }
 
       // BR-08: for a minor request, the guardian-linking document (birth
@@ -664,11 +692,15 @@ export function AppProvider({ children }) {
           file_path: guardianPath,
           proof_type: "Guardian Linking Document",
         });
-        if (guardianError) console.error("Failed to save guardian document", guardianError);
+        if (guardianError) {
+          console.error("Failed to save guardian document", guardianError);
+          proofWarning = `Your request ${referenceNumber} was submitted, but we couldn't save the guardian linking document. Please bring it when you follow up, or contact the Barangay 902 office.`;
+        }
       }
 
       setSeq((s) => s + 1);
       const req = await toRequest(row);
+      req.warning = proofWarning;
       setMyRequests((prev) => [req, ...prev]);
       return req;
     },

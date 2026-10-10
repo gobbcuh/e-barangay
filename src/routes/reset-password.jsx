@@ -52,7 +52,17 @@ function ResetPassword() {
     const { error: updateError } = await supabase.auth.updateUser({ password });
     setSubmitting(false);
     if (updateError) {
-      setError(updateError.message);
+      // updateError.message from Supabase Auth is sometimes genuinely
+      // useful here (e.g. "the reset link has expired"), but can also be
+      // a raw technical string — show the one case residents can actually
+      // act on, and a plain fallback otherwise.
+      setError(
+        updateError.code === "same_password"
+          ? "Please choose a different password than your current one."
+          : /expired|invalid/i.test(updateError.message)
+            ? "This reset link has expired or already been used. Please request a new one."
+            : "Something went wrong. Please try again, or request a new reset link.",
+      );
       return;
     }
     await supabase.auth.signOut();

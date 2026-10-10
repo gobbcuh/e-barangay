@@ -65,7 +65,16 @@ const CATEGORIES = [
   "Other",
 ];
 
-const RoadsS = ["Road 1", "Road 2", "Road 3", "Road 4", "Road 5", "Road 6", "J. Posadas", "A. Villamor Streets"];
+const RoadsS = [
+  "Road 1",
+  "Road 2",
+  "Road 3",
+  "Road 4",
+  "Road 5",
+  "Road 6",
+  "J. Posadas",
+  "A. Villamor Streets",
+];
 
 const PRIORITIES = [
   { value: "Low", hint: "Minor inconvenience, no danger to residents." },
@@ -396,8 +405,13 @@ function ReportPage() {
       });
       setSubmitted(report);
       if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
-    } catch (err) {
-      setErrors({ submit: err.message ?? "Something went wrong. Please try again." });
+    } catch {
+      // Same reasoning as request-document.jsx — never show a raw
+      // database error string to a resident.
+      setErrors({
+        submit:
+          "Something went wrong submitting your report. Please try again, or visit the Barangay 902 office if this keeps happening.",
+      });
       goTo(4);
     } finally {
       setSubmitting(false);
@@ -678,9 +692,7 @@ function ReportPage() {
                     <span className="text-sm font-medium text-foreground">
                       Click to attach a photo
                     </span>
-                    <span className="text-xs text-muted-foreground">
-                      JPG or PNG up to 5MB
-                    </span>
+                    <span className="text-xs text-muted-foreground">JPG or PNG up to 5MB</span>
                     <input type="file" accept="image/*" className="hidden" onChange={onPhoto} />
                   </label>
                 )}
@@ -851,9 +863,7 @@ function ReportPage() {
                 Review”. You can track updates under My Reports.
               </p>
 
-              {errors.submit ? (
-                <p className="text-xs text-destructive">{errors.submit}</p>
-              ) : null}
+              {errors.submit ? <p className="text-xs text-destructive">{errors.submit}</p> : null}
 
               <div className="flex flex-wrap justify-between gap-3">
                 <Button type="button" variant="outline" onClick={() => goTo(3)}>

@@ -259,8 +259,14 @@ function RequestDocument() {
         guardianDocument: form.isForMinor ? guardianDocument : null,
       });
       setSubmitted({ ...created, name: form.name, signature });
-    } catch (err) {
-      setErrors({ submit: err.message ?? "Something went wrong. Please try again." });
+    } catch {
+      // Never surface a raw Supabase/Postgres error string here — a
+      // resident has no way to act on "duplicate key value violates
+      // unique constraint" etc. The console still has the real error.
+      setErrors({
+        submit:
+          "Something went wrong submitting your request. Please try again, or visit the Barangay 902 office if this keeps happening.",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -305,6 +311,15 @@ function RequestDocument() {
               </div>
             </div>
           </div>
+
+          {submitted.warning && (
+            <p
+              role="alert"
+              className="mx-auto mt-5 max-w-xl rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-left text-sm leading-5 text-destructive"
+            >
+              {submitted.warning}
+            </p>
+          )}
 
           <p className="mt-6 text-sm text-muted-foreground">
             Please keep your request number. You will be notified once the document is ready for

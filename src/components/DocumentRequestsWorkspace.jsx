@@ -340,20 +340,30 @@ export function DocumentRequestsWorkspace() {
     setReasonError("");
     setRemarkDraft(String(request.remarks ?? ""));
   }
-  function setStatus(status, message, remarks) {
+  async function setStatus(status, message, remarks) {
     if (!selected) return;
-    updateDocument(selected.id, remarks === undefined ? { status } : { status, remarks });
+    const result = await updateDocument(
+      selected.id,
+      remarks === undefined ? { status } : { status, remarks },
+    );
+    // updateDocument now reports whether the write actually succeeded — if
+    // it didn't, show that instead of the success message, so staff don't
+    // believe a status change went through when it didn't.
+    if (!result?.ok) {
+      setNotice(result?.error ?? "Something went wrong — the status change was not saved.");
+      return;
+    }
     if (remarks !== undefined) setRemarkDraft(remarks);
     setMode("none");
     setNotice(message);
   }
-  function confirmReject() {
+  async function confirmReject() {
     const check = checkRejectionReason(reason);
     if (!check.ok) {
       setReasonError(check.reason);
       return;
     }
-    setStatus(
+    await setStatus(
       "Rejected",
       "Request rejected. The reason was saved to admin remarks.",
       `Rejected: ${reason.trim()}`,
@@ -735,9 +745,13 @@ export function DocumentRequestsWorkspace() {
                     variant="outline"
                     className="mt-2"
                     disabled={remarkDraft === String(selected.remarks ?? "")}
-                    onClick={() => {
-                      updateDocument(selected.id, { remarks: remarkDraft });
-                      setNotice("Remarks saved.");
+                    onClick={async () => {
+                      const result = await updateDocument(selected.id, { remarks: remarkDraft });
+                      setNotice(
+                        result?.ok
+                          ? "Remarks saved."
+                          : (result?.error ?? "The remarks could not be saved. Please try again."),
+                      );
                     }}
                   >
                     Save Remarks

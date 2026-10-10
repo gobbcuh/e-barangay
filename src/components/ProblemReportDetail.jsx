@@ -146,15 +146,22 @@ export function ProblemReportDetail({ report, evidence, onClose }) {
     }
     commit();
   }
-  function commit() {
+  async function commit() {
     const statusChanged = status !== report.status;
-    updateReport(String(report.id), {
+    const result = await updateReport(String(report.id), {
       status,
       remarks: remarks.trim(),
       priority,
       referredTo: status === "Referred" ? referredTo.trim() : "",
     });
     setConfirming(false);
+    // updateReport now reports whether the write actually succeeded —
+    // without this check, staff would see "updated" even if the database
+    // write failed and the report's status never actually changed.
+    if (!result?.ok) {
+      setError(result?.error ?? "Something went wrong — the changes were not saved.");
+      return;
+    }
     setSuccess(
       statusChanged
         ? `Report updated to "${status}". The change was added to the status history.`

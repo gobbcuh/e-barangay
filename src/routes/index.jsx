@@ -216,6 +216,20 @@ function HomePage() {
       setMessage(
         "Registration submitted. Your account is pending verification by the barangay office. You can sign in once it is approved.",
       );
+      // If the proof-of-residency upload failed during that registration
+      // (see register()'s warning in barangay-store.jsx), surface it here
+      // instead of letting the generic success message imply everything
+      // was saved. Read once and cleared, so it doesn't reappear on a
+      // later visit to this page.
+      try {
+        const warning = sessionStorage.getItem("eb-registration-warning");
+        if (warning) {
+          setError(warning);
+          sessionStorage.removeItem("eb-registration-warning");
+        }
+      } catch {
+        /* storage unavailable — no warning to show */
+      }
     }
   }, [searchStr]);
   async function handleSubmit(event) {

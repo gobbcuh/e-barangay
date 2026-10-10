@@ -60,6 +60,14 @@ function ageFromBirthday(value) {
   return String(age);
 }
 
+// Generic, resident/staff-safe fallback for any write failure whose cause
+// isn't one of the specific cases already mapped to a friendly sentence
+// below (e.g. a duplicate name, an already-registered email). Never shows
+// the raw Postgres/Supabase error text (constraint names, column names,
+// etc.) — those are meaningless to someone filling out a form.
+const GENERIC_SAVE_ERROR =
+  "We couldn't save that just now. Please try again — if it keeps happening, let the barangay office know.";
+
 export const DOCUMENT_FEES = {}; // superseded by document_types.fee; kept only for feeFor() fallback below
 export const feeFor = (typeOrRow) => {
   if (typeOrRow && typeof typeOrRow === "object") return typeOrRow.fee ?? 0;
@@ -360,7 +368,7 @@ export function AdminProvider({ children }) {
         .single();
       if (error) {
         console.error("Failed to submit feedback", error);
-        return { ok: false, error: error.message };
+        return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       const item = toFeedback(data);
       setFeedback((items) => [item, ...items]);
@@ -374,12 +382,13 @@ export function AdminProvider({ children }) {
       const { error } = await supabase.from("feedback").update({ status: "Reviewed" }).eq("id", id);
       if (error) {
         console.error("Failed to update feedback", error);
-        return;
+        return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       setFeedback((items) =>
         items.map((item) => (item.id === id ? { ...item, status: "Reviewed" } : item)),
       );
       await logAction("Feedback marked reviewed", "feedback", id);
+      return { ok: true };
     },
     // logAction is defined further below but stable (empty dep array), so
     // referencing it here before its declaration is safe at call time.
@@ -421,7 +430,7 @@ export function AdminProvider({ children }) {
         .eq("document_request_id", rawRequestId);
       if (error) {
         console.error("Failed to record payment", error);
-        return { ok: false, error: error.message };
+        return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       await fetchTransactions();
       await logAction(`Payment ${newStatus.toLowerCase()}`, "transactions", rawRequestId);
@@ -620,7 +629,7 @@ export function AdminProvider({ children }) {
   const updateResident = useCallback(
     async (id, updates) => {
       const target = residents.find((r) => r.id === id);
-      if (!target) return;
+      if (!target) return { ok: false, error: "Resident not found." };
       const patch = {};
       if (updates.remarks !== undefined) patch.verification_note = updates.remarks;
       if (updates.residentSince !== undefined) patch.resident_since = updates.residentSince;
@@ -634,8 +643,13 @@ export function AdminProvider({ children }) {
       }
       const { error } = await supabase.from("profiles").update(patch).eq("id", target.rawId);
       if (error) {
+        // Caught here, not swallowed: without this, the caller (e.g.
+        // ResidentVerificationPage.decide()) would go on to show its own
+        // "Verified"/"Rejected" success message even though nothing was
+        // actually saved — a resident's account would stay stuck pending
+        // with no one aware the decision never took effect.
         console.error("Failed to update resident verification", error);
-        return;
+        return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       await fetchResidents();
       if (updates.status) {
@@ -651,6 +665,7 @@ export function AdminProvider({ children }) {
       } else if (updates.remarks !== undefined) {
         await logAction("Verification note updated", "profiles", target.rawId);
       }
+      return { ok: true };
     },
     [residents, fetchResidents, logAction],
   );
@@ -687,7 +702,7 @@ export function AdminProvider({ children }) {
           error:
             error.code === "user_already_exists"
               ? "This email is already registered."
-              : error.message,
+              : GENERIC_SAVE_ERROR,
         };
       }
       if (data.user && data.user.identities?.length === 0) {
@@ -722,7 +737,7 @@ export function AdminProvider({ children }) {
         .eq("id", profileId);
       if (error) {
         console.error("Failed to update staff account status", error);
-        return;
+        return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       setStaffAccounts((items) =>
         items.map((item) => (item.id === profileId ? { ...item, isActive } : item)),
@@ -732,6 +747,7 @@ export function AdminProvider({ children }) {
         "profiles",
         profileId,
       );
+      return { ok: true };
     },
     [logAction],
   );
@@ -760,7 +776,7 @@ export function AdminProvider({ children }) {
           error:
             error.code === "23505"
               ? "A document type with this name already exists."
-              : error.message,
+              : GENERIC_SAVE_ERROR,
         };
       }
       setDocumentTypes((items) =>
@@ -793,7 +809,7 @@ export function AdminProvider({ children }) {
           error:
             error.code === "23505"
               ? "A document type with this name already exists."
-              : error.message,
+              : GENERIC_SAVE_ERROR,
         };
       }
       setDocumentTypes((items) =>
@@ -814,7 +830,7 @@ export function AdminProvider({ children }) {
   const updateDocument = useCallback(
     async (id, updates) => {
       const target = documents.find((d) => d.id === id);
-      if (!target || !adminIdRef.current) return;
+      if (!target || !adminIdRef.current) return { ok: false, error: "Request not found." };
       const patch = {};
       if (updates.remarks !== undefined) patch.decision_reason = updates.remarks;
       if (updates.status) {
@@ -827,8 +843,11 @@ export function AdminProvider({ children }) {
         .update(patch)
         .eq("id", target.rawId);
       if (error) {
+        // See the matching comment in updateResident() above — without
+        // this, DocumentRequestsWorkspace would still show "approved"/
+        // "rejected" even though the database write failed.
         console.error("Failed to update document request", error);
-        return;
+        return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       if (updates.status === "Ready for pickup") {
         const issue = new Date();
@@ -887,6 +906,7 @@ export function AdminProvider({ children }) {
         });
       } else if (updates.remarks !== undefined)
         await logAction("Remarks updated", "document_requests", target.rawId);
+      return { ok: true };
     },
     [documents, fetchDocuments, logAction, admin],
   );
@@ -896,7 +916,7 @@ export function AdminProvider({ children }) {
   const updateReport = useCallback(
     async (id, updates) => {
       const target = reports.find((r) => r.id === id);
-      if (!target || !adminIdRef.current) return;
+      if (!target || !adminIdRef.current) return { ok: false, error: "Report not found." };
       const patch = {};
       if (updates.remarks !== undefined) patch.remarks = updates.remarks;
       if (updates.priority !== undefined) patch.priority = updates.priority;
@@ -907,8 +927,9 @@ export function AdminProvider({ children }) {
       }
       const { error } = await supabase.from("problem_reports").update(patch).eq("id", target.rawId);
       if (error) {
+        // See the matching comment in updateResident() above.
         console.error("Failed to update problem report", error);
-        return;
+        return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       await fetchReports();
       if (updates.status) {
@@ -924,13 +945,14 @@ export function AdminProvider({ children }) {
           }),
         });
       } else await logAction("Report updated", "problem_reports", target.rawId);
+      return { ok: true };
     },
     [reports, fetchReports, logAction],
   );
 
   const addAnnouncement = useCallback(
     async (title, category, description) => {
-      if (!adminIdRef.current) return;
+      if (!adminIdRef.current) return { ok: false, error: "Not signed in." };
       const { data, error } = await supabase
         .from("announcements")
         .insert({ title, category, body: description, author_id: adminIdRef.current })
@@ -938,10 +960,11 @@ export function AdminProvider({ children }) {
         .single();
       if (error) {
         console.error("Failed to publish announcement", error);
-        return;
+        return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       setAnnouncements((items) => [toAnnouncement(data), ...items]);
       await logAction(`Published announcement: ${title}`, "announcements", data.id);
+      return { ok: true };
     },
     [logAction],
   );
@@ -959,7 +982,7 @@ export function AdminProvider({ children }) {
         .single();
       if (error) {
         console.error("Failed to update announcement", error);
-        return { ok: false, error: error.message };
+        return { ok: false, error: GENERIC_SAVE_ERROR };
       }
       setAnnouncements((items) =>
         items.map((item) => (item.id === id ? toAnnouncement(data) : item)),
