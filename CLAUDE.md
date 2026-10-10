@@ -64,7 +64,7 @@ profiles (
     check (verification_status in ('pending','verified','rejected')),
   verification_note text, privacy_consent_at timestamptz,
   created_at timestamptz not null default now(),
-  is_active boolean not null default true  -- added Oct 10, FR-06 (deactivate without deleting)
+  is_active boolean not null default true  -- added Oct 10, FR-06 (deactivate without deleting); confirmed live same day
 )
 
 document_types (
@@ -161,9 +161,16 @@ SQL Editor, since she's device-limited this week). **Both migrations were
 applied and confirmed live on Oct 10 2026** — Jasmin ran them via the SQL
 Editor and verified both tables in the Table Editor. `/feedback`,
 `/admin/resident-feedback`, and `/admin/transaction-history` should now work
-end-to-end against real data, pending an actual UI/browser test (not yet
-done — blocked on Jasmin having a laptop to test frontend+backend together;
-this sandbox also cannot reach the live Supabase project directly).
+end-to-end against real data.
+
+`profiles.is_active` (FR-06, see below) was added via
+`supabase/migrations/20261010_add_profiles_is_active.sql` and confirmed
+applied the same day — Jasmin ran it from the borrowed laptop ("Success. No
+rows returned."). `/admin/staff-accounts` (create/deactivate staff
+accounts) is pending her live-browser verification, same as the FR-17 and
+calendar-dropdown fixes from this same pass — none of the three have been
+clicked through in a real browser yet (this sandbox can't reach the live
+Supabase project or run a browser).
 
 `auth.users` is Supabase-managed, not part of our own design;
 `profiles.owner_id` is the connection point. A `handle_new_user()` trigger
