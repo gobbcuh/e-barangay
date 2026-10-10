@@ -288,15 +288,51 @@ Backlog audit:
   metrics, recent activity feed, quick actions); added 2 more metrics
   (Unpaid Transactions, New Feedback) so it reflects `feedback`/
   `transactions` too.
-- **FR-25** (email notifications) — **scoped out, not built.** This
-  needs a Supabase Edge Function + a third-party email provider (Resend/
-  SendGrid) with a secret API key — a real deploy step via the Supabase
-  CLI, not something that can be pasted into the SQL Editor from a phone
-  the way every other migration here has been. Given the Oct 12/13
-  deadline and that device constraint, building this now risks shipping
-  something untested. Removed the orphaned `simulateEmail` stub
-  (admin-store.jsx) that nothing actually called. Revisit post-submission
-  if there's time.
+- **FR-25** (email notifications) — initially scoped out (see below), then
+  **built on Oct 10 via a different approach** once Jasmin asked for it
+  specifically, rather than left scoped out. Original reasoning still
+  holds for the originally-considered approach: a Supabase Edge Function +
+  a provider like Resend/SendGrid needs a secret API key and a real
+  `supabase functions deploy` from the CLI — not a SQL-Editor paste, and
+  risky to ship untested this close to the deadline. Built instead with
+  **EmailJS** (`@emailjs/browser`), which sends email directly from the
+  browser — no server, no Edge Function, no secret key — so it fits the
+  existing no-backend-server architecture instead of fighting it:
+  - `src/lib/email-notifications.js` (new) — `sendStatusEmail()` wraps
+    `emailjs.send()`; reads `VITE_EMAILJS_SERVICE_ID`/`TEMPLATE_ID`/
+    `PUBLIC_KEY` from env. If any are unset, it logs one console warning
+    and no-ops rather than throwing — nothing else breaks while this is
+    being configured. Also exports `documentStatusEmail()`,
+    `reportStatusEmail()`, `verificationStatusEmail()` — small helpers
+    that build the subject/message text for each of the three places
+    below.
+  - `admin-store.jsx` — `updateDocument()`, `updateReport()`, and
+    `updateResident()` each call `sendStatusEmail()` right after a status
+    change is saved and logged, alongside the existing FR-20 in-system
+    notification (one event, two notification channels, not a
+    replacement). The call isn't awaited into the main flow — a failed or
+    unconfigured send never blocks the status update itself.
+  - `.env.example` — documents the three new env vars and what they're
+    for.
+  - **Setup Jasmin (or whoever holds the account) still needs to do, one
+    time:** create a free account at emailjs.com, add an Email Service
+    (e.g. connect a Gmail account) for its Service ID, create one Email
+    Template with `{{to_email}}`, `{{to_name}}`, `{{subject}}`,
+    `{{message}}` in the body for its Template ID, copy the account's
+    Public Key, and put all three into `.env`. Full steps are in the
+    comment at the top of `email-notifications.js`. Until that's done,
+    the app runs exactly as before (FR-20's in-system notification still
+    works either way) — email notifications simply don't send yet, with
+    a console warning saying so, not a crash.
+  - **Known trade-off, accepted for a class demo:** EmailJS's "public
+    key" is meant to be shipped in client code the same way Supabase's
+    anon key already is — but it does mean the send call is technically
+    callable from anyone's browser devtools, not just from a real status
+    change. Same general trust model as the rest of this no-backend-server
+    app; not worth a real backend just to close that gap before Oct 13.
+
+  Removed the orphaned `simulateEmail` stub (admin-store.jsx) that nothing
+  actually called, as part of this same pass.
 
 Also fixed while touching the admin nav for this: `admin-nav.jsx`'s
 status-filter sidebar links for Document Requests, Problem Reports,

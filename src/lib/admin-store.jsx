@@ -11,6 +11,12 @@ import { useApp } from "@/lib/barangay-store";
 import { supabase } from "@/supabaseClient";
 import { createProvisionClient } from "@/lib/supabaseProvisionClient";
 import { BUCKETS, getSignedUrl, uploadPdfBytes } from "@/lib/storage";
+import {
+  sendStatusEmail,
+  documentStatusEmail,
+  reportStatusEmail,
+  verificationStatusEmail,
+} from "@/lib/email-notifications";
 import { buildCertificatePdf } from "@/lib/certificate-pdf";
 
 // profiles.role values that may open the admin portal.
@@ -634,6 +640,14 @@ export function AdminProvider({ children }) {
       await fetchResidents();
       if (updates.status) {
         await logAction(`Resident ${updates.status.toLowerCase()}`, "profiles", target.rawId);
+        // FR-25: email the resident about the decision, on top of the
+        // in-system notification (FR-20). Never awaited into the main
+        // flow failing — see sendStatusEmail's own try/catch.
+        sendStatusEmail({
+          to: target.email,
+          name: target.name,
+          ...verificationStatusEmail({ status: updates.status }),
+        });
       } else if (updates.remarks !== undefined) {
         await logAction("Verification note updated", "profiles", target.rawId);
       }
@@ -859,9 +873,19 @@ export function AdminProvider({ children }) {
         if (certError) console.error("Failed to issue certificate record", certError);
       }
       await fetchDocuments();
-      if (updates.status)
+      if (updates.status) {
         await logAction(`Status changed to ${updates.status}`, "document_requests", target.rawId);
-      else if (updates.remarks !== undefined)
+        // FR-25.
+        sendStatusEmail({
+          to: target.email,
+          name: target.resident,
+          ...documentStatusEmail({
+            referenceNumber: target.id,
+            documentType: target.type,
+            status: updates.status,
+          }),
+        });
+      } else if (updates.remarks !== undefined)
         await logAction("Remarks updated", "document_requests", target.rawId);
     },
     [documents, fetchDocuments, logAction, admin],
@@ -887,9 +911,19 @@ export function AdminProvider({ children }) {
         return;
       }
       await fetchReports();
-      if (updates.status)
+      if (updates.status) {
         await logAction(`Status changed to ${updates.status}`, "problem_reports", target.rawId);
-      else await logAction("Report updated", "problem_reports", target.rawId);
+        // FR-25.
+        sendStatusEmail({
+          to: target.email,
+          name: target.resident,
+          ...reportStatusEmail({
+            referenceNumber: target.id,
+            type: target.type,
+            status: updates.status,
+          }),
+        });
+      } else await logAction("Report updated", "problem_reports", target.rawId);
     },
     [reports, fetchReports, logAction],
   );
