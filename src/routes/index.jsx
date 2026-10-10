@@ -240,18 +240,19 @@ function HomePage() {
     setMessage("Signed in. Opening the resident portal…");
     navigate({ to: "/dashboard" });
   }
-  function handleForgotSubmit(event) {
+  const [forgotSubmitting, setForgotSubmitting] = useState(false);
+  async function handleForgotSubmit(event) {
     event.preventDefault();
     setForgotError("");
     setForgotMessage("");
-    const result = requestPasswordReset(forgotEmail);
+    setForgotSubmitting(true);
+    const result = await requestPasswordReset(forgotEmail);
+    setForgotSubmitting(false);
     if (!result.ok) {
-      setForgotError(result.error ?? "No account matches that email address.");
+      setForgotError(result.error ?? "Something went wrong. Please try again.");
       return;
     }
-    setForgotMessage(
-      "Online password reset is not available yet. Please visit the Barangay 902 office with a valid ID to reset your password.",
-    );
+    setForgotMessage(result.message);
   }
   function showUiNotice(action) {
     setMessage(`${action} is available in the full resident portal.`);
@@ -502,7 +503,8 @@ function HomePage() {
                 >
                   <p className="text-sm font-semibold">Reset your password</p>
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    Enter your registered email address. This prototype does not send real emails.
+                    Enter your registered email address and we'll send you a link to reset your
+                    password.
                   </p>
                   <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                     <input
@@ -516,8 +518,13 @@ function HomePage() {
                       placeholder="you@email.com"
                       className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none transition placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-ring-soft"
                     />
-                    <Button type="submit" variant="secondary" className="sm:w-auto">
-                      Send reset
+                    <Button
+                      type="submit"
+                      variant="secondary"
+                      className="sm:w-auto"
+                      disabled={forgotSubmitting}
+                    >
+                      {forgotSubmitting ? "Sending…" : "Send reset"}
                     </Button>
                   </div>
                   {forgotError ? (

@@ -79,7 +79,7 @@ const actions = [
   },
 ];
 export function AdminDashboard() {
-  const { residents, reports, documents, timelines } = useAdmin();
+  const { residents, reports, documents, timelines, feedback, transactions } = useAdmin();
   const activities = useMemo(
     () =>
       Object.values(timelines)
@@ -120,6 +120,18 @@ export function AdminDashboard() {
       value: documents.filter((x) => x.status === "Ready for pickup").length,
       icon: PackageCheck,
       note: "Residents to be notified",
+    },
+    {
+      label: "Unpaid Transactions",
+      value: transactions.filter((x) => x.payment?.status === "Unpaid").length,
+      icon: History,
+      note: "Awaiting fee collection",
+    },
+    {
+      label: "New Feedback",
+      value: feedback.filter((x) => x.status === "New").length,
+      icon: MessageSquareText,
+      note: "Not yet reviewed by staff",
     },
   ];
   return (

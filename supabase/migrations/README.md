@@ -20,3 +20,4 @@ truth.
 | `20261010_add_feedback.sql` | `feedback` table + RLS |
 | `20261010_add_profiles_is_active.sql` | `profiles.is_active` column (FR-06 deactivation) |
 | `20261011_add_transactions.sql` | `transactions` table + RLS + auto-create trigger |
+| `20261010_add_fr19_cancel_request.sql` | `document_requests.status` gains `'Cancelled'`; resident-cancel RLS policy (FR-19) |

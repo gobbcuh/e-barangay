@@ -79,7 +79,8 @@ document_requests (
   document_type_id uuid FK -> document_types not null,
   purpose text not null,
   status text not null default 'Submitted'
-    check (status in ('Submitted','Under review','Approved','Rejected','Ready for pickup','Released')),
+    check (status in ('Submitted','Under review','Approved','Rejected','Ready for pickup','Released','Cancelled')),
+    -- 'Cancelled' added Oct 10, FR-19 (resident cancels own pending request)
   decision_reason text, reviewed_by uuid FK -> profiles, decided_at timestamptz,
   is_for_minor boolean not null default false, minor_name text,
   signature_path text not null,  -- added Oct 6, BR-09
@@ -235,9 +236,60 @@ instead, store the resulting path in `signature_path`.
 ## Current state
 
 The reconnect (Auth → `document_requests` → `problem_reports` → staff/admin
-views) is done. Remaining code-level work is the `feedback`/`transactions`
-migration above, plus whatever the team's live-testing pass (once a device
-is available) turns up.
+views) is done. `feedback`/`transactions`, FR-06 (staff accounts),
+FR-17 (public announcements) are live and built.
+
+Oct 10 pass, closing the remaining open FR/BR items found in the Notion
+Backlog audit:
+- **FR-19** (resident cancels own pending request) — `cancelRequest()` in
+  barangay-store.jsx + `supabase/migrations/20261010_add_fr19_cancel_request.sql`
+  (adds `'Cancelled'` status + a narrow resident-only RLS policy).
+- **BR-08 / FR-27** (guardian linking document for minor requests) — a
+  required file upload when "filed on behalf of a minor" is checked in
+  request-document.jsx, stored as its own `proofs` row tagged
+  `proof_type: "Guardian Linking Document"` (no schema change — reuses the
+  existing `proofs` table). Surfaced on the admin side too: the document
+  request detail view in DocumentRequestsWorkspace.jsx now shows a
+  "Filed on behalf of a minor" banner naming the minor, since `isForMinor`/
+  `minorName` were already fetched but never actually rendered anywhere.
+- **FR-20** (in-system status notification) — the `NotificationBell`
+  component already existed in ResidentShell but was wired to a hardcoded
+  `notifications: []` / no-op `markNotificationsRead` in admin-store.jsx.
+  Replaced with real notifications derived from the resident's own
+  `documents`/`reports` (already fetched for any signed-in user via RLS)
+  on notable status changes; "read" state is tracked client-side via
+  localStorage (no schema column for it — see the code comment for why).
+- **FR-24** (password recovery) — `requestPasswordReset()` now calls real
+  `supabase.auth.resetPasswordForEmail()`; new `/reset-password` route
+  finishes the flow with `supabase.auth.updateUser({ password })`. No
+  Edge Function needed — this is Supabase Auth's built-in recovery email.
+- **FR-26** (admin dashboard) — was already substantially built (5 live
+  metrics, recent activity feed, quick actions); added 2 more metrics
+  (Unpaid Transactions, New Feedback) so it reflects `feedback`/
+  `transactions` too.
+- **FR-25** (email notifications) — **scoped out, not built.** This
+  needs a Supabase Edge Function + a third-party email provider (Resend/
+  SendGrid) with a secret API key — a real deploy step via the Supabase
+  CLI, not something that can be pasted into the SQL Editor from a phone
+  the way every other migration here has been. Given the Oct 12/13
+  deadline and that device constraint, building this now risks shipping
+  something untested. Removed the orphaned `simulateEmail` stub
+  (admin-store.jsx) that nothing actually called. Revisit post-submission
+  if there's time.
+
+Also fixed while touching the admin nav for this: `admin-nav.jsx`'s
+status-filter sidebar links for Document Requests, Problem Reports,
+Resident Verification, and Announcements used display labels that didn't
+match the real DB enum values (e.g. "Pending"/"Under Review"/"Ready for
+Pickup" vs. the real "Submitted"/"Under review"/"Ready for pickup") — most
+of those filters silently returned an empty list when clicked. Fixed to
+the real enums; dead options with no backing data at all ("Additional
+Information Required", "Draft") were removed rather than implemented,
+since neither corresponds to an actual stored state.
+
+None of the above has been verified in a live browser yet (same sandbox
+limitation as the rest of this file) — flag these to Hans alongside the
+earlier FR-06/FR-17/calendar items for the live-testing pass.
 
 When embedding `profiles` from a table with more than one FK to it (e.g.
 `document_requests.resident_id` and `.reviewed_by`), disambiguate the

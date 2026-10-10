@@ -453,8 +453,26 @@ export function AppProvider({ children }) {
     return { ok: true, user: result.user };
   }, []);
 
-  // Password reset is handled in person at the barangay office for now; nothing is emailed.
-  const requestPasswordReset = useCallback(() => ({ ok: true }), []);
+  // FR-24: real password recovery. Supabase emails a link that lands on
+  // /reset-password with a recovery session already attached; that route
+  // calls supabase.auth.updateUser({ password }) to finish the flow. No
+  // Edge Function/service-role key needed — this is the built-in
+  // passwordless-recovery email Supabase Auth sends on its own.
+  const requestPasswordReset = useCallback(async (email) => {
+    const trimmed = String(email ?? "").trim();
+    if (!trimmed) return { ok: false, error: "Please enter your email address." };
+    const { error } = await supabase.auth.resetPasswordForEmail(trimmed, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    if (error) return { ok: false, error: error.message };
+    // Supabase intentionally doesn't reveal whether the email exists, to
+    // avoid leaking which addresses are registered residents.
+    return {
+      ok: true,
+      message:
+        "If that email matches a registered account, a password reset link has been sent to it.",
+    };
+  }, []);
 
   const setUserStatus = useCallback(
     (email, status) => {
@@ -579,6 +597,21 @@ export function AppProvider({ children }) {
         if (proofsError) console.error("Failed to save proof records", proofsError);
       }
 
+      // BR-08: for a minor request, the guardian-linking document (birth
+      // certificate / guardianship document) is stored as its own `proofs`
+      // row, tagged with a fixed proof_type so staff can recognize it in
+      // the review UI regardless of the uploaded filename — no schema
+      // change needed, same table/bucket as regular proofs.
+      if (data.isForMinor && data.guardianDocument) {
+        const guardianPath = await uploadFile(BUCKETS.proofs, user.id, data.guardianDocument);
+        const { error: guardianError } = await supabase.from("proofs").insert({
+          document_request_id: row.id,
+          file_path: guardianPath,
+          proof_type: "Guardian Linking Document",
+        });
+        if (guardianError) console.error("Failed to save guardian document", guardianError);
+      }
+
       setSeq((s) => s + 1);
       const req = toRequest(row);
       setMyRequests((prev) => [req, ...prev]);
@@ -586,6 +619,25 @@ export function AppProvider({ children }) {
     },
     [seq, user],
   );
+
+  // FR-19: resident cancels their own still-pending request. RLS (see
+  // supabase/migrations/20261010_add_fr19_cancel_request.sql) only allows
+  // this while status is 'Submitted'/'Under review', so a request staff
+  // has already acted on is rejected by the database, not just hidden by
+  // the UI.
+  const cancelRequest = useCallback(async (requestId) => {
+    const { data, error } = await supabase
+      .from("document_requests")
+      .update({ status: "Cancelled" })
+      .eq("id", requestId)
+      .select("*, document_types(name, fee)")
+      .single();
+    if (error) {
+      return { ok: false, error: "This request can no longer be cancelled." };
+    }
+    setMyRequests((prev) => prev.map((r) => (r.id === requestId ? toRequest(data) : r)));
+    return { ok: true };
+  }, []);
 
   const requests = myRequests;
   const reports = myReports;
@@ -609,6 +661,7 @@ export function AppProvider({ children }) {
       updateProfile,
       addReport,
       addRequest,
+      cancelRequest,
     }),
     [
       users,
@@ -625,6 +678,7 @@ export function AppProvider({ children }) {
       requestPasswordReset,
       setUserStatus,
       logout,
+      cancelRequest,
       updateProfile,
       addReport,
       addRequest,

@@ -192,6 +192,10 @@ function RequestDocument() {
   const [editingResident, setEditingResident] = useState(false);
   const [signature, setSignature] = useState(null);
   const [proofFiles, setProofFiles] = useState([]);
+  // BR-08: a request filed on behalf of a minor needs proof the resident is
+  // actually the minor's guardian — a birth certificate, guardianship
+  // order, or similar linking document, not just a typed name.
+  const [guardianDocument, setGuardianDocument] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
   const [errors, setErrors] = useState({});
   const [submitted, setSubmitted] = useState(null);
@@ -212,6 +216,9 @@ function RequestDocument() {
     if (!form.contact.trim()) next.contact = "Contact information is required.";
     if (form.isForMinor && !form.minorName.trim())
       next.minorName = "Please provide the minor's full name.";
+    if (form.isForMinor && !guardianDocument)
+      next.guardianDocument =
+        "Please upload a document linking you to the minor (e.g. birth certificate or guardianship/custody document).";
     if (!signature) next.signature = "Your digital signature is required.";
     if (!confirmed) next.confirmed = "Please confirm that your information is correct.";
     setErrors(next);
@@ -225,6 +232,7 @@ function RequestDocument() {
         minorName: form.minorName,
         signature,
         proofFiles,
+        guardianDocument: form.isForMinor ? guardianDocument : null,
       });
       setSubmitted({ ...created, name: form.name, signature });
     } catch (err) {
@@ -301,6 +309,7 @@ function RequestDocument() {
                 });
                 setSignature(null);
                 setProofFiles([]);
+                setGuardianDocument(null);
                 setConfirmed(false);
                 setErrors({});
               }}
@@ -443,9 +452,27 @@ function RequestDocument() {
               </span>
             </label>
             {form.isForMinor ? (
-              <Field label="Minor's Complete Name" error={errors.minorName}>
-                <Input value={form.minorName} onChange={set("minorName")} />
-              </Field>
+              <>
+                <Field label="Minor's Complete Name" error={errors.minorName}>
+                  <Input value={form.minorName} onChange={set("minorName")} />
+                </Field>
+                <Field label="Guardian Linking Document" error={errors.guardianDocument}>
+                  <p className="mb-2 text-xs text-muted-foreground">
+                    Upload proof you are the minor's parent or legal guardian — e.g. the minor's
+                    birth certificate (showing your name) or a guardianship/custody document.
+                  </p>
+                  <input
+                    type="file"
+                    onChange={(e) => setGuardianDocument(e.target.files?.[0] ?? null)}
+                    className="block w-full text-sm text-muted-foreground"
+                  />
+                  {guardianDocument ? (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {guardianDocument.name} selected.
+                    </p>
+                  ) : null}
+                </Field>
+              </>
             ) : null}
           </div>
         </SectionCard>
@@ -573,9 +600,7 @@ function RequestDocument() {
           {errors.confirmed ? (
             <p className="mt-1 text-xs text-destructive">{errors.confirmed}</p>
           ) : null}
-          {errors.submit ? (
-            <p className="mt-1 text-xs text-destructive">{errors.submit}</p>
-          ) : null}
+          {errors.submit ? <p className="mt-1 text-xs text-destructive">{errors.submit}</p> : null}
 
           <Button
             type="submit"

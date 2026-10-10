@@ -1,8 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { FolderOpen, BellRing } from "lucide-react";
 import { useApp } from "@/lib/barangay-store";
 import { useAdmin } from "@/lib/admin-store";
 import { Button, Card, EmptyState, PageHeader, StatusBadge } from "@/components/ui-kit";
+
+// FR-19: a request is still cancellable by the resident while staff hasn't
+// started acting on it — matches the RLS policy in
+// supabase/migrations/20261010_add_fr19_cancel_request.sql.
+const CANCELLABLE_STATUSES = ["Submitted", "Under review"];
 
 export const Route = createFileRoute("/my-requests")({
   head: () => ({
@@ -23,8 +29,18 @@ export const Route = createFileRoute("/my-requests")({
 });
 
 function MyRequests() {
-  const { requests: raw, user } = useApp();
+  const { requests: raw, user, cancelRequest } = useApp();
   const { documents: adminItems } = useAdmin();
+  const [cancellingId, setCancellingId] = useState(null);
+  const [error, setError] = useState("");
+
+  async function handleCancel(requestId) {
+    setError("");
+    setCancellingId(requestId);
+    const result = await cancelRequest(requestId);
+    setCancellingId(null);
+    if (!result.ok) setError(result.error);
+  }
   const extra = adminItems.filter(
     (a) => user && a.resident === user.fullName && !raw.some((r) => r.id === a.id),
   );
@@ -61,6 +77,12 @@ function MyRequests() {
         </div>
       ) : null}
 
+      {error ? (
+        <p className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+
       {requests.length === 0 ? (
         <EmptyState
           title="No document requests yet"
@@ -93,6 +115,18 @@ function MyRequests() {
                 <p className="mt-3 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground">
                   Pickup notification: Your document is ready at the Barangay Hall.
                 </p>
+              ) : null}
+              {CANCELLABLE_STATUSES.includes(r.status) ? (
+                <div className="mt-3">
+                  <Button
+                    variant="outline"
+                    className="px-3 py-1.5 text-xs"
+                    disabled={cancellingId === r.id}
+                    onClick={() => handleCancel(r.id)}
+                  >
+                    {cancellingId === r.id ? "Cancelling…" : "Cancel request"}
+                  </Button>
+                </div>
               ) : null}
             </Card>
           ))}

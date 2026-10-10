@@ -479,6 +479,17 @@ export function DocumentRequestsWorkspace() {
                     label="Last updated"
                     value={selected.updatedAt ?? history[history.length - 1]?.at}
                   />
+                  {selected.isForMinor ? (
+                    <div className="sm:col-span-2 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-sm">
+                      <p className="font-semibold text-warning">
+                        Filed on behalf of a minor: {selected.minorName || "(name not provided)"}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        BR-08: verify the "Guardian Linking Document" below (birth
+                        certificate/guardianship document) before approving.
+                      </p>
+                    </div>
+                  ) : null}
                 </section>
                 <section className="border-t border-border pt-5">
                   <div className="flex items-center justify-between gap-3">

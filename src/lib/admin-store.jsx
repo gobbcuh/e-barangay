@@ -731,6 +731,106 @@ export function AdminProvider({ children }) {
     [logAction],
   );
 
+  // FR-20: in-system status notification for residents. `documents`/
+  // `reports` above are already fetched for any signed-in user (RLS scopes
+  // a resident to just their own rows — see the comment on fetchDocuments),
+  // so this only needs to pick out the statuses a resident would actually
+  // want to be told about, not every status.
+  const NOTABLE_DOC_STATUSES = useMemo(
+    () => ["Approved", "Rejected", "Ready for pickup", "Released", "Cancelled"],
+    [],
+  );
+  const NOTABLE_REPORT_STATUSES = useMemo(
+    () => ["In Progress", "Resolved", "Referred", "Closed"],
+    [],
+  );
+  const DOC_NOTIF_MESSAGE = {
+    Approved: "Your request has been approved and is being processed.",
+    Rejected: "Your request was rejected. Open My Document Requests for the reason.",
+    "Ready for pickup": "Your document is ready for pickup at the Barangay Hall.",
+    Released: "Your document has been released.",
+    Cancelled: "This request has been cancelled.",
+  };
+  const REPORT_NOTIF_MESSAGE = {
+    "In Progress": "Your problem report is now being acted on.",
+    Resolved: "Your problem report has been marked resolved.",
+    Referred: "Your problem report has been referred to another office.",
+    Closed: "Your problem report has been closed.",
+  };
+
+  // There's no "read" column anywhere in the schema (and adding one for a
+  // notification that's entirely derived from existing status columns
+  // would mean a new table just to track read/unread). Read state is kept
+  // client-side instead, per resident, so a notification a resident has
+  // already opened the bell for doesn't keep re-appearing as unread — but
+  // a NEW status change on the same request always does, since the key
+  // below includes the status itself.
+  const [seenNotificationKeys, setSeenNotificationKeys] = useState(() => new Set());
+  useEffect(() => {
+    if (!user?.id) {
+      setSeenNotificationKeys(new Set());
+      return;
+    }
+    try {
+      const stored = JSON.parse(localStorage.getItem(`eb-notifications-seen-${user.id}`) ?? "[]");
+      setSeenNotificationKeys(new Set(stored));
+    } catch {
+      setSeenNotificationKeys(new Set());
+    }
+  }, [user?.id]);
+
+  const notifications = useMemo(() => {
+    if (!user) return [];
+    const docNotifs = documents
+      .filter((d) => d.resident === user.fullName && NOTABLE_DOC_STATUSES.includes(d.status))
+      .map((d) => {
+        const key = `doc:${d.rawId}:${d.status}`;
+        return {
+          id: key,
+          resident: user.fullName,
+          documentType: d.type,
+          requestId: d.id,
+          date: d.updatedAt ?? d.date,
+          message: DOC_NOTIF_MESSAGE[d.status] ?? `Status updated to ${d.status}.`,
+          read: seenNotificationKeys.has(key),
+        };
+      });
+    const reportNotifs = reports
+      .filter((r) => r.resident === user.fullName && NOTABLE_REPORT_STATUSES.includes(r.status))
+      .map((r) => {
+        const key = `report:${r.rawId}:${r.status}`;
+        return {
+          id: key,
+          resident: user.fullName,
+          documentType: r.type,
+          requestId: r.id,
+          date: r.updatedAt ?? r.date,
+          message: REPORT_NOTIF_MESSAGE[r.status] ?? `Status updated to ${r.status}.`,
+          read: seenNotificationKeys.has(key),
+        };
+      });
+    return [...docNotifs, ...reportNotifs].sort((a, b) => (a.date < b.date ? 1 : -1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documents, reports, user, seenNotificationKeys]);
+
+  const markNotificationsRead = useCallback(
+    (resident) => {
+      if (!user?.id) return;
+      setSeenNotificationKeys((prev) => {
+        const next = new Set(prev);
+        notifications.filter((n) => n.resident === resident).forEach((n) => next.add(n.id));
+        try {
+          localStorage.setItem(`eb-notifications-seen-${user.id}`, JSON.stringify([...next]));
+        } catch {
+          // Private/incognito mode or storage disabled — read state just
+          // won't persist across reloads, not worth failing the action for.
+        }
+        return next;
+      });
+    },
+    [notifications, user?.id],
+  );
+
   const adminAlerts = useMemo(
     () => [
       ...documents
@@ -780,9 +880,8 @@ export function AdminProvider({ children }) {
       staffAccounts,
       createStaffAccount,
       toggleStaffActive,
-      notifications: [],
-      markNotificationsRead: () => {},
-      simulateEmail: () => {},
+      notifications,
+      markNotificationsRead,
       adminAlerts,
       markAdminSeen,
       loginAdmin,
@@ -809,6 +908,8 @@ export function AdminProvider({ children }) {
       staffAccounts,
       createStaffAccount,
       toggleStaffActive,
+      notifications,
+      markNotificationsRead,
       adminAlerts,
       markAdminSeen,
       loginAdmin,

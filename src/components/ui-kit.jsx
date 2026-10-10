@@ -80,6 +80,7 @@ const statusStyles = {
   Released: "bg-success/15 text-success",
   "Ready for Pickup": "bg-primary/10 text-primary",
   Rejected: "bg-destructive/10 text-destructive",
+  Cancelled: "bg-muted text-muted-foreground",
 };
 
 export function StatusBadge({ status }) {
