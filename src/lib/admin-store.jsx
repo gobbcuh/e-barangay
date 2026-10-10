@@ -103,6 +103,21 @@ function toStaffAccount(profile) {
   };
 }
 
+// FR-07: document_types catalog (name, required_proofs, validity_days,
+// fee, minimum_residency_months) — admin-managed, read by every resident
+// at request-document.jsx.
+function toDocumentType(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    requiredProofs: row.required_proofs,
+    validityDays: row.validity_days,
+    fee: row.fee,
+    minimumResidencyMonths: row.minimum_residency_months,
+    createdAt: formatDate(row.created_at),
+  };
+}
+
 // document_requests has no resident-info columns of its own — those come
 // from the joined profiles row (see CLAUDE.md). Two FKs point at profiles
 // (resident_id, reviewed_by), so the join must disambiguate — done with the
@@ -121,9 +136,7 @@ async function toDocument(row) {
   // FR-13: certificates is a 1:1 relation (unique document_request_id) —
   // PostgREST may still hand it back as a single-item array depending on
   // the join shape, so accept either.
-  const certificate = Array.isArray(row.certificates)
-    ? row.certificates[0]
-    : row.certificates;
+  const certificate = Array.isArray(row.certificates) ? row.certificates[0] : row.certificates;
   const certificateUrl = certificate?.pdf_path
     ? await getSignedUrl(BUCKETS.certificates, certificate.pdf_path)
     : null;
@@ -288,6 +301,8 @@ export function AdminProvider({ children }) {
   const [transactions, setTransactions] = useState([]);
   // FR-06: admin-only roster of staff/admin accounts.
   const [staffAccounts, setStaffAccounts] = useState([]);
+  // FR-07: admin-only document type catalog.
+  const [documentTypes, setDocumentTypes] = useState([]);
 
   const fetchFeedback = useCallback(async () => {
     const { data, error } = await supabase
@@ -427,6 +442,19 @@ export function AdminProvider({ children }) {
     setStaffAccounts((data ?? []).map(toStaffAccount));
   }, []);
 
+  // FR-07: the admin-managed catalog behind request-document.jsx's dropdown.
+  const fetchDocumentTypes = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("document_types")
+      .select("*")
+      .order("name", { ascending: true });
+    if (error) {
+      console.error("Failed to load document types", error);
+      return;
+    }
+    setDocumentTypes((data ?? []).map(toDocumentType));
+  }, []);
+
   const fetchDocuments = useCallback(async () => {
     const { data, error } = await supabase
       .from("document_requests")
@@ -517,6 +545,13 @@ export function AdminProvider({ children }) {
     if (admin?.role !== "admin") return;
     fetchStaffAccounts();
   }, [admin, fetchStaffAccounts]);
+
+  // FR-07: same admin-only gate as Staff Accounts — document_types is only
+  // ever written from here.
+  useEffect(() => {
+    if (admin?.role !== "admin") return;
+    fetchDocumentTypes();
+  }, [admin, fetchDocumentTypes]);
 
   // Announcements are also read by residents (the /announcements page uses
   // useApp(), not useAdmin() — barangay-store.jsx should query the real
@@ -651,6 +686,77 @@ export function AdminProvider({ children }) {
         "profiles",
         profileId,
       );
+    },
+    [logAction],
+  );
+
+  // FR-07: "defining document types... including required proofs,
+  // validity period, and fee." fee/validityDays/minimumResidencyMonths
+  // come in as strings from <input> elements, so this always coerces
+  // before hitting numeric/int columns.
+  const createDocumentType = useCallback(
+    async ({ name, requiredProofs, validityDays, fee, minimumResidencyMonths }) => {
+      const { data, error } = await supabase
+        .from("document_types")
+        .insert({
+          name: name.trim(),
+          required_proofs: requiredProofs.trim(),
+          validity_days: Number(validityDays),
+          fee: Number(fee) || 0,
+          minimum_residency_months: minimumResidencyMonths ? Number(minimumResidencyMonths) : null,
+        })
+        .select("*")
+        .single();
+      if (error) {
+        console.error("Failed to create document type", error);
+        return {
+          ok: false,
+          error:
+            error.code === "23505"
+              ? "A document type with this name already exists."
+              : error.message,
+        };
+      }
+      setDocumentTypes((items) =>
+        [...items, toDocumentType(data)].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      await logAction(`Added document type: ${name}`, "document_types", data.id);
+      return { ok: true };
+    },
+    [logAction],
+  );
+
+  const updateDocumentType = useCallback(
+    async (id, { name, requiredProofs, validityDays, fee, minimumResidencyMonths }) => {
+      const { data, error } = await supabase
+        .from("document_types")
+        .update({
+          name: name.trim(),
+          required_proofs: requiredProofs.trim(),
+          validity_days: Number(validityDays),
+          fee: Number(fee) || 0,
+          minimum_residency_months: minimumResidencyMonths ? Number(minimumResidencyMonths) : null,
+        })
+        .eq("id", id)
+        .select("*")
+        .single();
+      if (error) {
+        console.error("Failed to update document type", error);
+        return {
+          ok: false,
+          error:
+            error.code === "23505"
+              ? "A document type with this name already exists."
+              : error.message,
+        };
+      }
+      setDocumentTypes((items) =>
+        items
+          .map((item) => (item.id === id ? toDocumentType(data) : item))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      await logAction(`Updated document type: ${name}`, "document_types", id);
+      return { ok: true };
     },
     [logAction],
   );
@@ -921,6 +1027,9 @@ export function AdminProvider({ children }) {
       staffAccounts,
       createStaffAccount,
       toggleStaffActive,
+      documentTypes,
+      createDocumentType,
+      updateDocumentType,
       notifications,
       markNotificationsRead,
       adminAlerts,
@@ -949,6 +1058,9 @@ export function AdminProvider({ children }) {
       staffAccounts,
       createStaffAccount,
       toggleStaffActive,
+      documentTypes,
+      createDocumentType,
+      updateDocumentType,
       notifications,
       markNotificationsRead,
       adminAlerts,

@@ -1,6 +1,7 @@
 import {
   ClipboardCheck,
   FileClock,
+  FileStack,
   History,
   LayoutDashboard,
   Megaphone,
@@ -80,6 +81,15 @@ export const ADMIN_NAV = [
     to: "/admin/staff-accounts",
     label: "Staff Accounts",
     icon: UserCog,
+    statuses: [],
+    roles: ["admin"],
+  },
+  // FR-07: "Admin defines document types, proofs, validity, fee" — admin
+  // only, same gate as Staff Accounts.
+  {
+    to: "/admin/document-types",
+    label: "Document Types",
+    icon: FileStack,
     statuses: [],
     roles: ["admin"],
   },

@@ -362,14 +362,34 @@ constraint):
 Not yet verified in a live browser (same sandbox limitation). Flag to Hans
 alongside the rest.
 
-## FR-07 gap: no admin UI to manage document types (found, not yet built)
+## FR-07: admin document-type management (found missing, then built)
 
 Same exact-wording re-check found that FR-07 ("administrator shall allow...
 defining document types... including required proofs, validity period,
-and fee") has no admin-side UI at all — `document_types` is only read from
-(by the resident-facing `request-document.jsx`); there's no
-`/admin/document-types` route or equivalent. Confirmed via grep, not yet
-fixed — open item.
+and fee") had no admin-side UI at all — `document_types` was only ever
+read from (by the resident-facing `request-document.jsx`); there was no
+`/admin/document-types` route or equivalent. Built this pass, admin-only
+(same gate as Staff Accounts — `roles: ["admin"]` in `admin-nav.jsx`):
+- `supabase/migrations/20261010_add_document_types_admin_rls.sql` — adds
+  admin-only insert/update RLS policies on `document_types` (it already
+  had a resident-read policy from the original dashboard setup; this adds
+  exactly the write policies that were missing, nothing else).
+- `admin-store.jsx` — `documentTypes` state + `fetchDocumentTypes()`
+  (admin-only, same `useEffect` gate as `fetchStaffAccounts`),
+  `createDocumentType()` / `updateDocumentType()` (both coerce
+  fee/validityDays/minimumResidencyMonths from form strings to numbers,
+  and surface a friendly message on the unique-name constraint).
+- `src/routes/admin.document-types.jsx` + `src/components/DocumentTypesPage.jsx`
+  (new) — a table of existing types with inline edit, plus a form to add
+  new ones; follows `StaffAccountsPage.jsx`'s layout.
+- `admin-nav.jsx` — new "Document Types" entry, admin-only.
+
+No delete/archive — `document_types` has no soft-delete column and
+existing `document_requests` rows FK to it, so removing a type isn't in
+scope here; only create and edit. Not yet verified in a live browser
+(same sandbox limitation as the rest of this file), and the new RLS
+migration hasn't been run yet either — flag both to Hans/Jasmin alongside
+the rest.
 
 When embedding `profiles` from a table with more than one FK to it (e.g.
 `document_requests.resident_id` and `.reviewed_by`), disambiguate the

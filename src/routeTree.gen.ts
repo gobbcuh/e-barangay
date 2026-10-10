@@ -25,6 +25,7 @@ import { Route as StaffLoginRouteImport } from './routes/staff-login'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAnnouncementsRouteImport } from './routes/admin.announcements'
 import { Route as AdminDocumentRequestsRouteImport } from './routes/admin.document-requests'
+import { Route as AdminDocumentTypesRouteImport } from './routes/admin.document-types'
 import { Route as AdminProblemReportsRouteImport } from './routes/admin.problem-reports'
 import { Route as AdminProfileRouteImport } from './routes/admin.profile'
 import { Route as AdminResidentFeedbackRouteImport } from './routes/admin.resident-feedback'
@@ -112,6 +113,11 @@ const AdminDocumentRequestsRoute = AdminDocumentRequestsRouteImport.update({
   path: '/document-requests',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminDocumentTypesRoute = AdminDocumentTypesRouteImport.update({
+  id: '/document-types',
+  path: '/document-types',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminProblemReportsRoute = AdminProblemReportsRouteImport.update({
   id: '/problem-reports',
   path: '/problem-reports',
@@ -160,6 +166,7 @@ export interface FileRoutesByFullPath {
   '/staff-login': typeof StaffLoginRoute
   '/admin/announcements': typeof AdminAnnouncementsRoute
   '/admin/document-requests': typeof AdminDocumentRequestsRoute
+  '/admin/document-types': typeof AdminDocumentTypesRoute
   '/admin/problem-reports': typeof AdminProblemReportsRoute
   '/admin/profile': typeof AdminProfileRoute
   '/admin/resident-feedback': typeof AdminResidentFeedbackRoute
@@ -183,6 +190,7 @@ export interface FileRoutesByTo {
   '/staff-login': typeof StaffLoginRoute
   '/admin/announcements': typeof AdminAnnouncementsRoute
   '/admin/document-requests': typeof AdminDocumentRequestsRoute
+  '/admin/document-types': typeof AdminDocumentTypesRoute
   '/admin/problem-reports': typeof AdminProblemReportsRoute
   '/admin/profile': typeof AdminProfileRoute
   '/admin/resident-feedback': typeof AdminResidentFeedbackRoute
@@ -208,6 +216,7 @@ export interface FileRoutesById {
   '/staff-login': typeof StaffLoginRoute
   '/admin/announcements': typeof AdminAnnouncementsRoute
   '/admin/document-requests': typeof AdminDocumentRequestsRoute
+  '/admin/document-types': typeof AdminDocumentTypesRoute
   '/admin/problem-reports': typeof AdminProblemReportsRoute
   '/admin/profile': typeof AdminProfileRoute
   '/admin/resident-feedback': typeof AdminResidentFeedbackRoute
@@ -234,6 +243,7 @@ export interface FileRouteTypes {
     | '/staff-login'
     | '/admin/announcements'
     | '/admin/document-requests'
+    | '/admin/document-types'
     | '/admin/problem-reports'
     | '/admin/profile'
     | '/admin/resident-feedback'
@@ -257,6 +267,7 @@ export interface FileRouteTypes {
     | '/staff-login'
     | '/admin/announcements'
     | '/admin/document-requests'
+    | '/admin/document-types'
     | '/admin/problem-reports'
     | '/admin/profile'
     | '/admin/resident-feedback'
@@ -281,6 +292,7 @@ export interface FileRouteTypes {
     | '/staff-login'
     | '/admin/announcements'
     | '/admin/document-requests'
+    | '/admin/document-types'
     | '/admin/problem-reports'
     | '/admin/profile'
     | '/admin/resident-feedback'
@@ -420,6 +432,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminDocumentRequestsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/document-types': {
+      id: '/admin/document-types'
+      path: '/document-types'
+      fullPath: '/admin/document-types'
+      preLoaderRoute: typeof AdminDocumentTypesRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/problem-reports': {
       id: '/admin/problem-reports'
       path: '/problem-reports'
@@ -468,6 +487,7 @@ declare module '@tanstack/react-router' {
 interface AdminRouteChildren {
   AdminAnnouncementsRoute: typeof AdminAnnouncementsRoute
   AdminDocumentRequestsRoute: typeof AdminDocumentRequestsRoute
+  AdminDocumentTypesRoute: typeof AdminDocumentTypesRoute
   AdminProblemReportsRoute: typeof AdminProblemReportsRoute
   AdminProfileRoute: typeof AdminProfileRoute
   AdminResidentFeedbackRoute: typeof AdminResidentFeedbackRoute
@@ -480,6 +500,7 @@ interface AdminRouteChildren {
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAnnouncementsRoute: AdminAnnouncementsRoute,
   AdminDocumentRequestsRoute: AdminDocumentRequestsRoute,
+  AdminDocumentTypesRoute: AdminDocumentTypesRoute,
   AdminProblemReportsRoute: AdminProblemReportsRoute,
   AdminProfileRoute: AdminProfileRoute,
   AdminResidentFeedbackRoute: AdminResidentFeedbackRoute,
