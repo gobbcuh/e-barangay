@@ -474,16 +474,26 @@ export function AppProvider({ children }) {
     // confirmation is off, so this is the normal path; if that assumption
     // changes, this upload needs to move to a one-time "finish your
     // registration" step after first sign-in instead.
-    if (result.session && data.proofFile) {
+    if (result.session) {
       try {
-        const proofPath = await uploadFile(BUCKETS.residencyProofs, result.user.id, data.proofFile);
+        // FR-01: "shall record the person's acceptance of a data privacy
+        // notice" — register.jsx requires the checkbox before submit; this
+        // is what actually records *when* they accepted it.
+        const patch = {
+          privacy_consent_at: data.privacyConsent ? new Date().toISOString() : null,
+        };
+        if (data.proofFile) {
+          patch.id_type = data.idType;
+          patch.id_number = data.idNumber;
+          patch.proof_of_residency_path = await uploadFile(
+            BUCKETS.residencyProofs,
+            result.user.id,
+            data.proofFile,
+          );
+        }
         const { error: proofError } = await supabase
           .from("profiles")
-          .update({
-            id_type: data.idType,
-            id_number: data.idNumber,
-            proof_of_residency_path: proofPath,
-          })
+          .update(patch)
           .eq("owner_id", result.user.id);
         if (proofError) console.error("Failed to save proof of residency", proofError);
       } catch (uploadError) {

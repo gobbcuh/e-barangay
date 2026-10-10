@@ -314,16 +314,21 @@ Backlog audit:
     unconfigured send never blocks the status update itself.
   - `.env.example` — documents the three new env vars and what they're
     for.
-  - **Setup Jasmin (or whoever holds the account) still needs to do, one
-    time:** create a free account at emailjs.com, add an Email Service
-    (e.g. connect a Gmail account) for its Service ID, create one Email
-    Template with `{{to_email}}`, `{{to_name}}`, `{{subject}}`,
-    `{{message}}` in the body for its Template ID, copy the account's
-    Public Key, and put all three into `.env`. Full steps are in the
-    comment at the top of `email-notifications.js`. Until that's done,
-    the app runs exactly as before (FR-20's in-system notification still
-    works either way) — email notifications simply don't send yet, with
-    a console warning saying so, not a crash.
+  - **EmailJS account created, Oct 10 (Jasmin)** — Service ID
+    `service_4yyzjsg`, Template ID `template_wqu14pn`, Public Key
+    `Tsyno4aF80qevE53B`, dropped into a local `.env`. **Not yet confirmed:**
+    whether the EmailJS template actually uses the exact variable names
+    the code sends — `{{to_email}}`, `{{to_name}}`, `{{subject}}`,
+    `{{message}}` — if the template body uses different placeholder
+    names, emails will send but arrive blank/wrong; check the template in
+    the EmailJS dashboard against those four names. Also still needed:
+    **these same three values added as environment variables on wherever
+    this app is actually deployed/published** (Vercel/Cloudflare/Lovable
+    publish settings, same place `VITE_SUPABASE_URL` already lives) —
+    this sandbox's local `.env` only affects local dev, not the live
+    site. Until the live deploy has them too, FR-20's in-system
+    notification still works regardless; email just won't send on the
+    live site yet.
   - **Known trade-off, accepted for a class demo:** EmailJS's "public
     key" is meant to be shipped in client code the same way Supabase's
     anon key already is — but it does mean the send call is technically
@@ -561,12 +566,10 @@ It found four more real gaps, now fixed:
   resident can't just claim "6 months ago" to unlock a Certificate of
   Residency instantly. `updateResident()` in admin-store.jsx only
   auto-stamps today's date as a last-resort fallback now, not as the
-  default. (Data-privacy-consent *acceptance* is recorded by requiring the
-  checkbox before submit; nothing yet writes a timestamp to
-  `profiles.privacy_consent_at` — that column already exists unused, so
-  wiring it up is a small follow-up, not logged as a gap here since the
-  requirement only asks that acceptance be recorded, which the checkbox
-  gate does.)
+  default. **Follow-up closed Oct 10:** `register()` now also writes a
+  real timestamp to `profiles.privacy_consent_at` (previously unused)
+  alongside the FR-02 proof upload, so privacy-notice acceptance is
+  actually recorded with a *when*, not just gated by the checkbox.
 - **FR-16** ("create, edit, and publish announcements") — only create
   existed; there was no way to edit a published announcement.
   `admin-store.jsx` gains `updateAnnouncement()`; `AnnouncementsPage`
