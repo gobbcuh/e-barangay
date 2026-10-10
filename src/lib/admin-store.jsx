@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useApp } from "@/lib/barangay-store";
 import { supabase } from "@/supabaseClient";
+import { createProvisionClient } from "@/lib/supabaseProvisionClient";
 import { BUCKETS, getSignedUrl } from "@/lib/storage";
 
 // profiles.role values that may open the admin portal.
@@ -85,6 +86,19 @@ function toResident(profile) {
     residentSince: profile.resident_since,
     remarks: profile.verification_note ?? "",
     status: VERIFICATION_LABEL[profile.verification_status] ?? VERIFICATION_LABEL.pending,
+  };
+}
+
+// FR-06: admin-facing list of staff/admin accounts (profiles.role in
+// ('staff','admin')), plus is_active for the deactivate toggle.
+function toStaffAccount(profile) {
+  return {
+    id: profile.id,
+    name: profile.full_name,
+    email: profile.email,
+    role: profile.role,
+    isActive: profile.is_active !== false,
+    createdAt: formatDate(profile.created_at),
   };
 }
 
@@ -261,6 +275,8 @@ export function AdminProvider({ children }) {
   // will error — that's expected, not a bug.
   const [feedback, setFeedback] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  // FR-06: admin-only roster of staff/admin accounts.
+  const [staffAccounts, setStaffAccounts] = useState([]);
 
   const fetchFeedback = useCallback(async () => {
     const { data, error } = await supabase
@@ -387,6 +403,19 @@ export function AdminProvider({ children }) {
     setResidents((data ?? []).map(toResident));
   }, []);
 
+  const fetchStaffAccounts = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("*")
+      .in("role", STAFF_ROLES)
+      .order("created_at", { ascending: false });
+    if (error) {
+      console.error("Failed to load staff accounts", error);
+      return;
+    }
+    setStaffAccounts((data ?? []).map(toStaffAccount));
+  }, []);
+
   const fetchDocuments = useCallback(async () => {
     const { data, error } = await supabase
       .from("document_requests")
@@ -471,6 +500,13 @@ export function AdminProvider({ children }) {
     fetchAuditLog();
   }, [admin, fetchResidents, fetchAuditLog]);
 
+  // FR-06 is "Admin creates/deactivates staff accounts" — staff themselves
+  // don't get this page, only the admin role.
+  useEffect(() => {
+    if (admin?.role !== "admin") return;
+    fetchStaffAccounts();
+  }, [admin, fetchStaffAccounts]);
+
   // Announcements are also read by residents (the /announcements page uses
   // useApp(), not useAdmin() — barangay-store.jsx should query the real
   // announcements table the same way; this fetch here is for the admin
@@ -525,6 +561,87 @@ export function AdminProvider({ children }) {
       }
     },
     [residents, fetchResidents, logAction],
+  );
+
+  // FR-06: admin creates a staff/admin account. Uses a throwaway, isolated
+  // Supabase client to run the normal sign-up (see
+  // supabaseProvisionClient.js for why) so the admin's own session is never
+  // touched, then — back on the admin's own client, which already has
+  // update rights on any profiles row — promotes the resulting profile
+  // (handle_new_user() always creates it as role: 'resident') to the
+  // chosen role. profiles requires full_name/date_of_birth/address (one
+  // unified Account class per the Class Diagram), so the form collects the
+  // same fields registration does, plus role and a temp password.
+  const createStaffAccount = useCallback(
+    async ({ fullName, email, password, role, address, birthday, contact }) => {
+      const provisionClient = createProvisionClient();
+      const { data, error } = await provisionClient.auth.signUp({
+        email: String(email).trim(),
+        password,
+        options: {
+          data: {
+            full_name: fullName,
+            date_of_birth: birthday,
+            address,
+            resident_since: null,
+            contact_number: contact ?? "",
+          },
+        },
+      });
+      await provisionClient.auth.signOut();
+      if (error) {
+        return {
+          ok: false,
+          error:
+            error.code === "user_already_exists"
+              ? "This email is already registered."
+              : error.message,
+        };
+      }
+      if (data.user && data.user.identities?.length === 0) {
+        return { ok: false, error: "This email is already registered." };
+      }
+      const { error: promoteError } = await supabase
+        .from("profiles")
+        .update({ role, is_active: true })
+        .eq("owner_id", data.user.id);
+      if (promoteError) {
+        console.error("Failed to assign staff role", promoteError);
+        return {
+          ok: false,
+          error:
+            "Account was created but could not be assigned a staff role. Check the Supabase Table Editor.",
+        };
+      }
+      await fetchStaffAccounts();
+      await logAction(`Created ${role} account: ${fullName}`, "profiles", data.user.id);
+      return { ok: true };
+    },
+    [fetchStaffAccounts, logAction],
+  );
+
+  // FR-06: deactivate/reactivate — blocks sign-in (see login()/syncSession()
+  // in barangay-store.jsx), does not delete the account.
+  const toggleStaffActive = useCallback(
+    async (profileId, isActive) => {
+      const { error } = await supabase
+        .from("profiles")
+        .update({ is_active: isActive })
+        .eq("id", profileId);
+      if (error) {
+        console.error("Failed to update staff account status", error);
+        return;
+      }
+      setStaffAccounts((items) =>
+        items.map((item) => (item.id === profileId ? { ...item, isActive } : item)),
+      );
+      await logAction(
+        isActive ? "Staff account reactivated" : "Staff account deactivated",
+        "profiles",
+        profileId,
+      );
+    },
+    [logAction],
   );
 
   // updates: { status?: one of DOCUMENT_STATUSES, remarks?: string }.
@@ -660,6 +777,9 @@ export function AdminProvider({ children }) {
       transactions,
       timelines,
       recordPayment,
+      staffAccounts,
+      createStaffAccount,
+      toggleStaffActive,
       notifications: [],
       markNotificationsRead: () => {},
       simulateEmail: () => {},
@@ -686,6 +806,9 @@ export function AdminProvider({ children }) {
       transactions,
       timelines,
       recordPayment,
+      staffAccounts,
+      createStaffAccount,
+      toggleStaffActive,
       adminAlerts,
       markAdminSeen,
       loginAdmin,

@@ -6,6 +6,7 @@ import {
   Megaphone,
   MessageSquareText,
   ShieldCheck,
+  UserCog,
   UserRoundCheck,
 } from "lucide-react";
 export const ADMIN_NAV = [
@@ -45,6 +46,14 @@ export const ADMIN_NAV = [
     label: "Transaction History",
     icon: History,
     statuses: ["Unpaid", "Paid", "No Fee", "Refunded"],
+  },
+  // FR-06: "Admin creates/deactivates staff accounts" — admin only, not staff.
+  {
+    to: "/admin/staff-accounts",
+    label: "Staff Accounts",
+    icon: UserCog,
+    statuses: [],
+    roles: ["admin"],
   },
   { to: "/admin/profile", label: "Profile", icon: ShieldCheck, statuses: [] },
 ];

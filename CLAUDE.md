@@ -63,7 +63,8 @@ profiles (
   verification_status text not null default 'pending'
     check (verification_status in ('pending','verified','rejected')),
   verification_note text, privacy_consent_at timestamptz,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  is_active boolean not null default true  -- added Oct 10, FR-06 (deactivate without deleting)
 )
 
 document_types (
@@ -168,6 +169,31 @@ this sandbox also cannot reach the live Supabase project directly).
 `profiles.owner_id` is the connection point. A `handle_new_user()` trigger
 auto-creates the `profiles` row on signup, same transaction as the
 `auth.users` insert.
+
+## FR-06: how admin-created staff accounts actually get created
+
+There's no backend server, so there's no privileged place to call
+`auth.admin.createUser()` with a service-role key. `/admin/staff-accounts`
+(admin-only — see `admin-nav.jsx`'s `roles: ["admin"]`) instead:
+1. Runs the normal `auth.signUp()` flow (same one residents use at
+   `/register`) through a **second, isolated Supabase client**
+   (`src/lib/supabaseProvisionClient.js`, `persistSession`/
+   `autoRefreshToken` off) — never the shared `supabase` client the admin
+   is signed in on. Using the admin's own client would briefly switch
+   *their* session to the new user and fire `onAuthStateChange`, which
+   `barangay-store.jsx` listens to and would momentarily null out `admin`,
+   bouncing the admin back to `/` mid-creation (see `__root.jsx`'s
+   `PortalGate`). This was worked out by tracing the existing session-sync
+   code, not hit as a live bug.
+2. `handle_new_user()` always creates the resulting profile as
+   `role: 'resident'`; immediately after, on the admin's own (already
+   privileged) client, `createStaffAccount()` in `admin-store.jsx`
+   promotes that profile to `'staff'`/`'admin'`. No RLS change was needed
+   for this — the existing "staff update verification" policy already lets
+   staff/admin update any `profiles` row.
+3. Deactivation is `profiles.is_active = false`, checked in both
+   `login()` and the session-restore path (`syncSession()`) in
+   `barangay-store.jsx` — it blocks sign-in, it doesn't delete the account.
 
 ## RLS pattern — follow this exact shape for any new table
 

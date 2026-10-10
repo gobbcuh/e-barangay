@@ -35,6 +35,7 @@ export function StatusBadge({ status }) {
     "Released",
     "Closed",
     "Paid",
+    "Active",
   ].includes(status)
     ? "bg-success/15 text-success"
     : [
@@ -50,7 +51,7 @@ export function StatusBadge({ status }) {
           "Unpaid",
         ].includes(status)
       ? "bg-warning/15 text-warning"
-      : ["Rejected", "Refunded"].includes(status)
+      : ["Rejected", "Refunded", "Deactivated"].includes(status)
         ? "bg-destructive/10 text-destructive"
         : "bg-primary/10 text-primary";
   return (

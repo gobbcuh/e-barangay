@@ -107,6 +107,8 @@ export function AdminShell({ children }) {
     return () => markAdminSeen(kind);
   }, [pathname, markAdminSeen]);
   const [collapsed, setCollapsed] = useState(false);
+  // FR-06's "Staff Accounts" nav item is admin-only (see admin-nav.jsx's roles field).
+  const visibleNav = ADMIN_NAV.filter((item) => !item.roles || item.roles.includes(admin?.role));
   const logout = () => {
     logoutAdmin();
     navigate({ to: "/", replace: true });
@@ -125,7 +127,7 @@ export function AdminShell({ children }) {
         )}
       </div>
       <nav className="flex flex-1 flex-col gap-1 overflow-y-auto" aria-label="Admin navigation">
-        {ADMIN_NAV.map((item) => (
+        {visibleNav.map((item) => (
           <NavGroup
             key={item.to}
             item={item}
@@ -260,7 +262,7 @@ export function AdminShell({ children }) {
             </Popover>
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold">{admin?.fullName}</p>
-              <p className="text-xs text-muted-foreground">Administrator</p>
+              <p className="text-xs capitalize text-muted-foreground">{admin?.role}</p>
             </div>
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
               {admin?.fullName.charAt(0)}

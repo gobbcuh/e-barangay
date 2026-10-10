@@ -27,6 +27,7 @@ import { Route as AdminProblemReportsRouteImport } from './routes/admin.problem-
 import { Route as AdminProfileRouteImport } from './routes/admin.profile'
 import { Route as AdminResidentFeedbackRouteImport } from './routes/admin.resident-feedback'
 import { Route as AdminResidentVerificationRouteImport } from './routes/admin.resident-verification'
+import { Route as AdminStaffAccountsRouteImport } from './routes/admin.staff-accounts'
 import { Route as AdminTransactionHistoryRouteImport } from './routes/admin.transaction-history'
 
 const IndexRoute = IndexRouteImport.update({
@@ -120,6 +121,11 @@ const AdminResidentVerificationRoute =
     path: '/resident-verification',
     getParentRoute: () => AdminRoute,
   } as any)
+const AdminStaffAccountsRoute = AdminStaffAccountsRouteImport.update({
+  id: '/staff-accounts',
+  path: '/staff-accounts',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminTransactionHistoryRoute = AdminTransactionHistoryRouteImport.update({
   id: '/transaction-history',
   path: '/transaction-history',
@@ -144,6 +150,7 @@ export interface FileRoutesByFullPath {
   '/admin/profile': typeof AdminProfileRoute
   '/admin/resident-feedback': typeof AdminResidentFeedbackRoute
   '/admin/resident-verification': typeof AdminResidentVerificationRoute
+  '/admin/staff-accounts': typeof AdminStaffAccountsRoute
   '/admin/transaction-history': typeof AdminTransactionHistoryRoute
   '/admin/': typeof AdminIndexRoute
 }
@@ -164,6 +171,7 @@ export interface FileRoutesByTo {
   '/admin/profile': typeof AdminProfileRoute
   '/admin/resident-feedback': typeof AdminResidentFeedbackRoute
   '/admin/resident-verification': typeof AdminResidentVerificationRoute
+  '/admin/staff-accounts': typeof AdminStaffAccountsRoute
   '/admin/transaction-history': typeof AdminTransactionHistoryRoute
   '/admin': typeof AdminIndexRoute
 }
@@ -186,6 +194,7 @@ export interface FileRoutesById {
   '/admin/profile': typeof AdminProfileRoute
   '/admin/resident-feedback': typeof AdminResidentFeedbackRoute
   '/admin/resident-verification': typeof AdminResidentVerificationRoute
+  '/admin/staff-accounts': typeof AdminStaffAccountsRoute
   '/admin/transaction-history': typeof AdminTransactionHistoryRoute
   '/admin/': typeof AdminIndexRoute
 }
@@ -209,6 +218,7 @@ export interface FileRouteTypes {
     | '/admin/profile'
     | '/admin/resident-feedback'
     | '/admin/resident-verification'
+    | '/admin/staff-accounts'
     | '/admin/transaction-history'
     | '/admin/'
   fileRoutesByTo: FileRoutesByTo
@@ -229,6 +239,7 @@ export interface FileRouteTypes {
     | '/admin/profile'
     | '/admin/resident-feedback'
     | '/admin/resident-verification'
+    | '/admin/staff-accounts'
     | '/admin/transaction-history'
     | '/admin'
   id:
@@ -250,6 +261,7 @@ export interface FileRouteTypes {
     | '/admin/profile'
     | '/admin/resident-feedback'
     | '/admin/resident-verification'
+    | '/admin/staff-accounts'
     | '/admin/transaction-history'
     | '/admin/'
   fileRoutesById: FileRoutesById
@@ -396,6 +408,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminResidentVerificationRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/staff-accounts': {
+      id: '/admin/staff-accounts'
+      path: '/staff-accounts'
+      fullPath: '/admin/staff-accounts'
+      preLoaderRoute: typeof AdminStaffAccountsRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/transaction-history': {
       id: '/admin/transaction-history'
       path: '/transaction-history'
@@ -413,6 +432,7 @@ interface AdminRouteChildren {
   AdminProfileRoute: typeof AdminProfileRoute
   AdminResidentFeedbackRoute: typeof AdminResidentFeedbackRoute
   AdminResidentVerificationRoute: typeof AdminResidentVerificationRoute
+  AdminStaffAccountsRoute: typeof AdminStaffAccountsRoute
   AdminTransactionHistoryRoute: typeof AdminTransactionHistoryRoute
   AdminIndexRoute: typeof AdminIndexRoute
 }
@@ -424,6 +444,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminProfileRoute: AdminProfileRoute,
   AdminResidentFeedbackRoute: AdminResidentFeedbackRoute,
   AdminResidentVerificationRoute: AdminResidentVerificationRoute,
+  AdminStaffAccountsRoute: AdminStaffAccountsRoute,
   AdminTransactionHistoryRoute: AdminTransactionHistoryRoute,
   AdminIndexRoute: AdminIndexRoute,
 }

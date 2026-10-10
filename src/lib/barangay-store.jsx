@@ -329,6 +329,13 @@ export function AppProvider({ children }) {
     }
     try {
       const profile = await fetchProfile(session.user.id);
+      // FR-06: a deactivated account loses its session the next time it's
+      // checked (tab reload, another tab signing in/out), same as login().
+      if (profile && profile.is_active === false) {
+        await supabase.auth.signOut();
+        if (seq === syncSeq.current) setUser(null);
+        return;
+      }
       if (seq === syncSeq.current) setUser(profile ? toUser(profile) : null);
     } catch {
       if (seq === syncSeq.current) setUser(null);
@@ -385,6 +392,14 @@ export function AppProvider({ children }) {
       return {
         ok: false,
         error: "Your account profile could not be loaded. Please contact the Barangay 902 office.",
+      };
+    }
+    // FR-06: a deactivated account (any role) is blocked at login, not deleted.
+    if (profile.is_active === false) {
+      await supabase.auth.signOut();
+      return {
+        ok: false,
+        error: "This account has been deactivated. Please contact the Barangay 902 office.",
       };
     }
     // Only residents go through verification; staff and admin accounts are created by the office.
