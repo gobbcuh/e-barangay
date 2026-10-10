@@ -777,9 +777,12 @@ const toIsoDate = (value) => {
     ? ""
     : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const PAYABLE_STATUSES = ["Ready for Pickup"];
+// Real document_requests.status casing (see CLAUDE.md) — the original mock
+// used "Ready for Pickup" (capital P), which would have silently blocked
+// every "Mark as Paid" action once real statuses are in use.
+const PAYABLE_STATUSES = ["Ready for pickup"];
 export function TransactionHistoryPage() {
-  const { transactions, recordPayment } = useAdmin();
+  const { transactions, recordPayment, timelines } = useAdmin();
   const statusFilter = useStatusFilter();
   const [query, setQuery] = useState("");
   const [docType, setDocType] = useState("All");
@@ -994,7 +997,7 @@ export function TransactionHistoryPage() {
                   <dl>
                     {row("Resident", selected.resident)}
                     {row("Document", selected.service)}
-                    {row("Purpose", selected.source.purpose)}
+                    {row("Purpose", selected.purpose)}
                     {row("Requested", selected.submitted)}
                     <div className="flex justify-between py-1.5 text-sm">
                       <dt className="text-muted-foreground">Document status</dt>
@@ -1030,7 +1033,7 @@ export function TransactionHistoryPage() {
                           <Button
                             size="sm"
                             onClick={() => {
-                              recordPayment(selected.requestId, confirm);
+                              recordPayment(selected.rawRequestId, confirm);
                               setConfirm(null);
                             }}
                           >
@@ -1100,30 +1103,22 @@ export function TransactionHistoryPage() {
               </section>
               <section>
                 <h3 className="mb-3 text-sm font-bold text-primary">Document Status Timeline</h3>
+                {/* Sourced from the real audit_log (see CLAUDE.md) — plain
+                    worded actions, not the from/to pairs the original mock
+                    used; same rendering as Document Requests/Problem Reports. */}
                 <ol className="relative space-y-4 border-l-2 border-border pl-5">
-                  {selected.timeline.map((entry) => (
+                  {(timelines[selected.rawRequestId] ?? []).map((entry) => (
                     <li key={entry.id} className="relative">
                       <span className="absolute -left-[27px] top-1 h-3 w-3 rounded-full border-2 border-card bg-primary" />
                       <p className="text-sm font-semibold">{entry.action}</p>
-                      <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        {entry.from ? (
-                          <>
-                            <StatusBadge status={entry.from} />
-                            <span>→</span>
-                          </>
-                        ) : null}
-                        <StatusBadge status={entry.to} />
-                      </p>
                       <p className="mt-1 text-xs text-muted-foreground">
                         {entry.at} · {entry.by}
                       </p>
-                      {entry.remarks && (
-                        <p className="mt-2 rounded-md bg-muted px-3 py-2 text-xs">
-                          Remarks: {entry.remarks}
-                        </p>
-                      )}
                     </li>
                   ))}
+                  {(timelines[selected.rawRequestId] ?? []).length === 0 && (
+                    <li className="text-xs text-muted-foreground">No activity recorded yet.</li>
+                  )}
                 </ol>
               </section>
               <DialogFooter>

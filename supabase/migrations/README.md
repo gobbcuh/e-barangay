@@ -1,0 +1,21 @@
+# Migrations
+
+This project's schema lives in the Supabase dashboard, not in migration
+history (see CLAUDE.md). These `.sql` files are one-off scripts for schema
+changes the team decided on — run them manually, in filename order, through
+the Supabase dashboard's SQL Editor (works fine from a phone browser):
+
+1. Open your project at supabase.com → **SQL Editor** → **New query**.
+2. Paste the full contents of the file.
+3. Run it.
+4. Repeat for the next file, in order (the filenames are dated so the order
+   is obvious).
+
+After running a migration here, update `CLAUDE.md`'s schema section to
+match (or ask Claude to) so the documented schema stays the source of
+truth.
+
+| File | Adds |
+|---|---|
+| `20261010_add_feedback.sql` | `feedback` table + RLS |
+| `20261011_add_transactions.sql` | `transactions` table + RLS + auto-create trigger |

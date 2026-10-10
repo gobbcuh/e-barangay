@@ -12,8 +12,9 @@ Residents request barangay documents (certificates, clearances) and file
 community problem reports online instead of in person. Staff/admin review,
 approve/reject, and manage announcements. Built frontend-first by Raven using
 Lovable.dev (AI app builder) on TanStack Start, then merged into this repo and
-being reconnected to a real, already-tested Supabase backend. The frontend UI
-is largely complete; the backend connection is the current work.
+reconnected to a real Supabase backend. All four reconnection stages (Auth,
+document_requests, problem_reports, staff/admin views) are done — see
+"Current state" below for what's left.
 
 ## Tech stack
 
@@ -24,11 +25,10 @@ is largely complete; the backend connection is the current work.
 - **Backend:** Supabase — Postgres, Auth, Storage (private buckets + signed
   URLs). No separate backend server; RLS policies and triggers enforce
   business rules.
-- **Currently:** frontend is still using `localStorage` for everything
-  (`src/lib/admin-store.jsx`, `src/lib/barangay-store.jsx`) with hardcoded
-  demo credentials. **This is the active work: replace localStorage calls
-  with real `supabase-js` calls.** `src/supabaseClient.js` already exists and
-  is configured.
+- **Currently:** `src/lib/admin-store.jsx` and `src/lib/barangay-store.jsx`
+  are fully reconnected to real `supabase-js` calls — no more localStorage
+  or hardcoded demo credentials. `src/supabaseClient.js` is configured via
+  `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` (see `.env.example`).
 
 ## Naming conventions — do not drift from these
 
@@ -42,8 +42,13 @@ them exactly, in code, diagrams, and docs:
 - The announcements body column is **`body`** — never `description`.
 - The audit table is **`audit_log`** (singular) — never `audit_logs`.
 - Its timestamp column is **`created_at`** — never `timestamp`.
+- Foreign keys to `document_requests` on the new `transactions` table follow
+  the same `document_request_id` rule — never `request_id`.
 
 ## Real schema (verified live in Supabase, Oct 6 2026)
+
+`feedback` and `transactions` below were added Oct 10 — see "Pending
+migrations" further down for their status.
 
 ```sql
 -- profiles ("Profile" in the Class Diagram; extends auth.users)
@@ -114,7 +119,44 @@ problem_reports (
   remarks text, reviewed_by uuid FK -> profiles,
   submitted_at timestamptz not null default now()
 )
+
+-- added Oct 10, scope decision: add a real table rather than cut /feedback
+-- and /admin/resident-feedback from the demo nav (see migrations/20261010_add_feedback.sql)
+feedback (
+  id uuid PK, resident_id uuid FK -> profiles not null,
+  category text not null, subject text not null, message text not null,
+  rating smallint not null check (rating between 1 and 5),
+  status text not null default 'New' check (status in ('New','Reviewed')),
+  reviewed_by uuid FK -> profiles,
+  submitted_at timestamptz not null default now()
+)
+
+-- added Oct 10, scope decision: same call as feedback, for
+-- /admin/transaction-history and the Payment Information section of
+-- /admin/document-requests (see migrations/20261011_add_transactions.sql).
+-- One row per document_request, auto-created by a trigger on insert
+-- (handle_new_document_request()) — the frontend never inserts a row
+-- directly, only updates it (recordPayment).
+transactions (
+  id uuid PK, document_request_id uuid FK -> document_requests (unique, not null),
+  amount numeric(10,2) not null default 0,
+  status text not null default 'Unpaid' check (status in ('No Fee','Unpaid','Paid','Refunded')),
+  method text, receipt_number text, paid_at timestamptz,
+  recorded_by uuid FK -> profiles,
+  created_at timestamptz not null default now()
+)
 ```
+
+## Pending migrations
+
+`feedback` and `transactions` (above) exist in this file and in code
+(`admin-store.jsx`) but are **not yet applied to the live Supabase
+project** — Jasmin applies these herself from her phone via the Supabase
+SQL Editor, since she's device-limited this week. Run
+`supabase/migrations/*.sql` in filename order; see
+`supabase/migrations/README.md`. Until applied, any staff/admin feedback or
+transaction-history screen, and the resident feedback form, will error on
+insert/select — this is expected until the migration runs, not a code bug.
 
 `auth.users` is Supabase-managed, not part of our own design;
 `profiles.owner_id` is the connection point. A `handle_new_user()` trigger
@@ -151,15 +193,20 @@ and `src/routes/report.jsx` (canvas-drawn, currently `canvas.toDataURL()` →
 raw base64 in local state). Reconnection work: upload that image to Storage
 instead, store the resulting path in `signature_path`.
 
-## Current task: reconnect frontend to real Supabase
+## Current state
 
-Replace every `localStorage`-backed call in `src/lib/admin-store.jsx` and
-`src/lib/barangay-store.jsx` with real `supabase-js` calls against the schema
-above. Replace hardcoded demo credentials (`admin@barangay902.test` /
-`Admin123!`, etc.) with real Supabase Auth. Order that matches how the schema
-itself was built and tested: Auth first, then `document_requests` flow, then
-`problem_reports` flow, then staff/admin views last (they just read what
-residents already created).
+The reconnect (Auth → `document_requests` → `problem_reports` → staff/admin
+views) is done. Remaining code-level work is the `feedback`/`transactions`
+migration above, plus whatever the team's live-testing pass (once a device
+is available) turns up.
+
+When embedding `profiles` from a table with more than one FK to it (e.g.
+`document_requests.resident_id` and `.reviewed_by`), disambiguate the
+PostgREST hint with the **column name**, not a guessed constraint name:
+`resident:profiles!resident_id(...)`. A constraint-name hint
+(`profiles!document_requests_resident_id_fkey(...)`) also works but assumes
+Postgres's default naming, which isn't worth the risk when the column-name
+form is equally valid and always correct.
 
 ## Where the rest of the context lives
 

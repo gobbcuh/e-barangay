@@ -90,7 +90,8 @@ function toResident(profile) {
 
 // document_requests has no resident-info columns of its own — those come
 // from the joined profiles row (see CLAUDE.md). Two FKs point at profiles
-// (resident_id, reviewed_by), so the join must name the constraint.
+// (resident_id, reviewed_by), so the join must disambiguate — done with the
+// column-name hint (!resident_id), not a guessed constraint name.
 async function toDocument(row) {
   const resident = row.resident ?? {};
   const proofs = await Promise.all(
@@ -180,6 +181,47 @@ function toAnnouncement(row) {
   };
 }
 
+function toFeedback(row) {
+  const resident = row.resident ?? {};
+  return {
+    id: row.id,
+    residentId: resident.id ?? "",
+    resident: resident.full_name ?? "Resident",
+    subject: row.subject,
+    message: row.message,
+    category: row.category,
+    rating: row.rating,
+    status: row.status,
+    date: formatDate(row.submitted_at),
+  };
+}
+
+// One row per document_request (see CLAUDE.md `transactions`, pending
+// migration). `requestId` is the human reference_number shown elsewhere;
+// `rawRequestId` is the document_requests UUID, used to look up
+// `timelines[rawRequestId]` for the Document Status Timeline panel.
+function toTransaction(row) {
+  const request = row.document_requests ?? {};
+  const resident = request.resident ?? {};
+  return {
+    id: `TXN-${String(row.id).slice(0, 8).toUpperCase()}`,
+    requestId: request.reference_number ?? "",
+    rawRequestId: request.id ?? "",
+    resident: resident.full_name ?? "",
+    service: request.document_types?.name ?? "",
+    purpose: request.purpose ?? "",
+    submitted: formatDate(request.submitted_at),
+    status: request.status ?? "",
+    fee: Number(row.amount ?? 0),
+    payment: {
+      status: row.status,
+      date: row.paid_at ? formatDate(row.paid_at) : null,
+      method: row.method ?? null,
+      receipt: row.receipt_number ?? null,
+    },
+  };
+}
+
 // Builds the {targetId: [{id, action, at, by}]} shape the admin UI's
 // "Activity"/"Status History" panels read, from real audit_log rows —
 // audit_log has no structured from/to or remarks columns, so each entry is
@@ -213,26 +255,108 @@ export function AdminProvider({ children }) {
   const [timelines, setTimelines] = useState({});
   const [actorNames, setActorNames] = useState(new Map());
 
-  // Feedback and payment/transaction tracking were part of the original
-  // Lovable demo UI but have no backing table in the real schema (see
-  // CLAUDE.md — profiles/document_types/document_requests/proofs/
-  // certificates/announcements/audit_log/problem_reports is the full list).
-  // Kept as inert, session-only stubs so /feedback and /admin/resident-
-  // feedback and /admin/transaction-history don't crash; nothing here is
-  // persisted or shared between users. Flagged to the team as a scope
-  // decision (cut from the demo nav, or add a real table) rather than
-  // silently faked.
+  // feedback/transactions: real tables, added Oct 10 as a scope decision
+  // (add to schema rather than cut these screens — see CLAUDE.md "Pending
+  // migrations"). Until the migration is applied in Supabase, fetches here
+  // will error — that's expected, not a bug.
   const [feedback, setFeedback] = useState([]);
-  const [transactions] = useState([]);
-  const addFeedback = useCallback((item) => setFeedback((items) => [item, ...items]), []);
+  const [transactions, setTransactions] = useState([]);
+
+  const fetchFeedback = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("feedback")
+      .select("*, resident:profiles!resident_id(id, full_name)")
+      .order("submitted_at", { ascending: false });
+    if (error) {
+      console.error("Failed to load feedback", error);
+      return;
+    }
+    setFeedback((data ?? []).map(toFeedback));
+  }, []);
+
+  const fetchTransactions = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("transactions")
+      .select(
+        "*, document_requests(id, reference_number, purpose, status, submitted_at, document_types(name), resident:profiles!resident_id(full_name))",
+      )
+      .order("created_at", { ascending: false });
+    if (error) {
+      console.error("Failed to load transactions", error);
+      return;
+    }
+    setTransactions((data ?? []).map(toTransaction));
+  }, []);
+
+  // category/subject/message/rating from the resident's form; id/status/
+  // submitted_at/resident are set by the DB (default + RLS scopes resident_id).
+  const addFeedback = useCallback(
+    async ({ category, subject, message, rating }) => {
+      if (!user) return { ok: false };
+      const { data, error } = await supabase
+        .from("feedback")
+        .insert({ resident_id: user.id, category, subject, message, rating })
+        .select("*, resident:profiles!resident_id(id, full_name)")
+        .single();
+      if (error) {
+        console.error("Failed to submit feedback", error);
+        return { ok: false, error: error.message };
+      }
+      const item = toFeedback(data);
+      setFeedback((items) => [item, ...items]);
+      return { ok: true, item };
+    },
+    [user],
+  );
+
   const markFeedback = useCallback(
-    (id) =>
+    async (id) => {
+      const { error } = await supabase.from("feedback").update({ status: "Reviewed" }).eq("id", id);
+      if (error) {
+        console.error("Failed to update feedback", error);
+        return;
+      }
       setFeedback((items) =>
         items.map((item) => (item.id === id ? { ...item, status: "Reviewed" } : item)),
-      ),
+      );
+      await logAction("Feedback marked reviewed", "feedback", id);
+    },
+    // logAction is defined further below but stable (empty dep array), so
+    // referencing it here before its declaration is safe at call time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
-  const recordPayment = useCallback(() => {}, []);
+
+  // newStatus is "Paid" or "Refunded" (the only two the UI offers — "No Fee"
+  // and "Unpaid" are starting states set by the handle_new_document_request
+  // trigger, never written here). Paying generates a sample receipt number;
+  // refunding keeps the existing receipt so the record stays traceable.
+  const recordPayment = useCallback(
+    async (rawRequestId, newStatus) => {
+      const target = transactions.find((t) => t.rawRequestId === rawRequestId);
+      if (!target || !adminIdRef.current) return;
+      const patch = { status: newStatus, recorded_by: adminIdRef.current };
+      if (newStatus === "Paid") {
+        patch.paid_at = new Date().toISOString();
+        patch.method = "Cash";
+        patch.receipt_number = `OR-${Math.floor(100000 + Math.random() * 900000)}`;
+      }
+      const { error } = await supabase
+        .from("transactions")
+        .update(patch)
+        .eq("document_request_id", rawRequestId);
+      if (error) {
+        console.error("Failed to record payment", error);
+        return;
+      }
+      await fetchTransactions();
+      await logAction(`Payment ${newStatus.toLowerCase()}`, "transactions", rawRequestId);
+    },
+    // logAction/fetchTransactions are declared below but stable; see note on
+    // markFeedback above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [transactions],
+  );
 
   const loginAdmin = useCallback(
     async (email, password) => {
@@ -267,7 +391,7 @@ export function AdminProvider({ children }) {
     const { data, error } = await supabase
       .from("document_requests")
       .select(
-        "*, document_types(name, fee, validity_days), resident:profiles!document_requests_resident_id_fkey(id, full_name, date_of_birth, address, contact_number, email), proofs(file_path, proof_type)",
+        "*, document_types(name, fee, validity_days), resident:profiles!resident_id(id, full_name, date_of_birth, address, contact_number, email), proofs(file_path, proof_type)",
       )
       .order("submitted_at", { ascending: false });
     if (error) {
@@ -280,9 +404,7 @@ export function AdminProvider({ children }) {
   const fetchReports = useCallback(async () => {
     const { data, error } = await supabase
       .from("problem_reports")
-      .select(
-        "*, resident:profiles!problem_reports_resident_id_fkey(id, full_name, contact_number, email)",
-      )
+      .select("*, resident:profiles!resident_id(id, full_name, contact_number, email)")
       .order("submitted_at", { ascending: false });
     if (error) {
       console.error("Failed to load problem reports", error);
@@ -335,7 +457,9 @@ export function AdminProvider({ children }) {
     if (!user) return;
     fetchDocuments();
     fetchReports();
-  }, [user, fetchDocuments, fetchReports]);
+    fetchFeedback();
+    fetchTransactions();
+  }, [user, fetchDocuments, fetchReports, fetchFeedback, fetchTransactions]);
 
   // The resident-verification queue and the audit log are staff/admin-only
   // (RLS already enforces this — see CLAUDE.md RLS pattern — this just

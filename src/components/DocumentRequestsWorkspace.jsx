@@ -14,6 +14,7 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { peso, useAdmin } from "@/lib/admin-store";
 import { FileSignature, Maximize2, History } from "lucide-react";
 import {
@@ -282,7 +283,7 @@ function printPaper() {
   };
 }
 export function DocumentRequestsWorkspace() {
-  const { documents, updateDocument, timelines } = useAdmin();
+  const { documents, updateDocument, timelines, transactions } = useAdmin();
   const [sigZoom, setSigZoom] = useState(false);
   const statusFilter = useStatusFilter();
   const [query, setQuery] = useState("");
@@ -297,6 +298,9 @@ export function DocumentRequestsWorkspace() {
   const [remarkDraft, setRemarkDraft] = useState("");
   const selected = documents.find((item) => item.id === selectedId);
   const history = selected ? (timelines[selected.rawId] ?? []) : [];
+  const payment = selected
+    ? transactions.find((t) => t.rawRequestId === selected.rawId)?.payment
+    : null;
   const draft = selected ? (drafts[selected.id] ?? fromRequest(selected)) : null;
   const prepared = selected ? generated[selected.id] : undefined;
   const filtered = useMemo(
@@ -534,6 +538,30 @@ export function DocumentRequestsWorkspace() {
                   <Info label="Document type" value={selected.type} />
                   <Info label="Fee" value={peso(selected.fee)} />
                   <Info label="Purpose" value={selected.purpose} wide />
+                </section>
+                {/* Read-only — payment is recorded from Transaction History,
+                    which already owns that action (see CLAUDE.md
+                    `transactions`); this just surfaces the current state
+                    here so reviewers don't have to switch pages to check. */}
+                <section className="flex items-center justify-between gap-3 border-t border-border pt-5">
+                  <div>
+                    <h3 className="text-sm font-bold text-primary">Payment</h3>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {payment ? (
+                        <>
+                          <StatusBadge status={payment.status} />
+                          {payment.receipt ? ` · ${payment.receipt}` : ""}
+                        </>
+                      ) : (
+                        "No payment record yet."
+                      )}
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to="/admin/transaction-history" search={{ status: undefined }}>
+                      Manage in Transaction History
+                    </Link>
+                  </Button>
                 </section>
                 <section className="border-t border-border pt-5">
                   <h3 className="text-sm font-bold text-primary">Submitted Proofs</h3>

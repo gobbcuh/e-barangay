@@ -44,6 +44,9 @@ const CATEGORIES = [
 ];
 const today = () =>
   new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+// Display-only short form of the real feedback uuid — mutations still use
+// the full id (see admin-store.jsx's markFeedback).
+const shortId = (id) => `FDB-${String(id).slice(0, 8).toUpperCase()}`;
 
 function FeedbackPage() {
   const { user } = useApp();
@@ -51,11 +54,16 @@ function FeedbackPage() {
   const [form, setForm] = useState({ category: "", subject: "", message: "", rating: 0 });
   const [errors, setErrors] = useState({});
   const [sent, setSent] = useState(null);
-  const mine = feedback.filter((f) => user && f.resident === user.fullName);
+  const [submitError, setSubmitError] = useState("");
+  // RLS already scopes `feedback` to the caller's own rows for a resident,
+  // but filter by residentId anyway rather than resident-name string
+  // matching (two residents can share a name).
+  const mine = feedback.filter((f) => user && f.residentId === user.id);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
+    setSubmitError("");
     const err = {};
     if (!form.category) err.category = "Please choose a category.";
     if (form.subject.trim().length < 5) err.subject = "Subject must be at least 5 characters.";
@@ -63,17 +71,17 @@ function FeedbackPage() {
     if (!form.rating) err.rating = "Please give a rating.";
     setErrors(err);
     if (Object.keys(err).length) return;
-    const item = {
-      id: `FDB-${Math.floor(100 + Math.random() * 900)}`,
-      resident: user?.fullName ?? "Resident",
+    const result = await addFeedback({
+      category: form.category,
       subject: `${form.category}: ${form.subject.trim()}`,
       message: form.message.trim(),
-      date: today(),
       rating: form.rating,
-      status: "New",
-    };
-    addFeedback(item);
-    setSent(item);
+    });
+    if (!result.ok) {
+      setSubmitError("Could not submit feedback right now. Please try again in a moment.");
+      return;
+    }
+    setSent({ ...result.item, date: result.item.date || today() });
     setForm({ category: "", subject: "", message: "", rating: 0 });
   };
 
@@ -91,7 +99,8 @@ function FeedbackPage() {
               <CheckCircle2 className="h-12 w-12 text-success" />
               <p className="mt-3 text-lg font-bold text-foreground">Thank you for your feedback!</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Reference no. <span className="font-semibold text-secondary">{sent.id}</span> ·{" "}
+                Reference no.{" "}
+                <span className="font-semibold text-secondary">{shortId(sent.id)}</span> ·{" "}
                 {sent.date}
               </p>
               <Button className="mt-5" onClick={() => setSent(null)}>
@@ -144,6 +153,11 @@ function FeedbackPage() {
                   placeholder="Share your experience or suggestion..."
                 />
               </Field>
+              {submitError ? (
+                <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-center text-xs leading-5 text-destructive">
+                  {submitError}
+                </p>
+              ) : null}
               <Button type="submit">Submit Feedback</Button>
             </form>
           )}
@@ -163,7 +177,7 @@ function FeedbackPage() {
                     <StatusBadge status={f.status} />
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {f.id} · {f.date} · {f.rating}★
+                    {shortId(f.id)} · {f.date} · {f.rating}★
                   </p>
                 </li>
               ))}
