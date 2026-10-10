@@ -276,9 +276,11 @@ export function ResidentVerificationPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [confirmation, setConfirmation] = useState("");
   const [remarksDraft, setRemarksDraft] = useState("");
+  const [rejectError, setRejectError] = useState("");
   const selectedResident = residents.find((resident) => resident.id === selectedId);
   useEffect(() => {
     setRemarksDraft(selectedResident ? String(selectedResident.remarks ?? "") : "");
+    setRejectError("");
   }, [selectedResident?.id]);
   const filtered = useMemo(
     () =>
@@ -291,6 +293,15 @@ export function ResidentVerificationPage() {
   );
   function decide(status) {
     if (!selectedResident) return;
+    // BR-05 / FR-03: "a rejection shall state a reason" — document request
+    // rejection already enforces this (DocumentRequestsWorkspace.jsx's
+    // confirmReject); this page's reject path didn't, so admin remarks
+    // could be left blank on a rejected registration.
+    if (status === "Rejected" && !remarksDraft.trim()) {
+      setRejectError("A rejection reason is required — add it to Admin Remarks above.");
+      return;
+    }
+    setRejectError("");
     updateResident(selectedResident.id, { status, remarks: remarksDraft });
     setConfirmation(
       status === "Verified"
@@ -498,6 +509,7 @@ export function ResidentVerificationPage() {
                       <UserX className="h-4 w-4" />
                       Reject Registration
                     </Button>
+                    {rejectError && <p className="text-xs text-destructive">{rejectError}</p>}
                   </div>
                   {selectedResident.status === "Verified" && (
                     <div className="mt-5 rounded-md border border-success/30 bg-success/10 px-3 py-3 text-xs text-success">
@@ -802,6 +814,14 @@ export function TransactionHistoryPage() {
   const [date, setDate] = useState("");
   const [selectedId, setSelectedId] = useState(null);
   const [confirm, setConfirm] = useState(null);
+  // FR-21: staff-entered values for a "Mark as Paid" confirmation — the
+  // official receipt number off the physical receipt, not something the
+  // system should invent. method/amount default once a transaction is
+  // selected; see the onClick below.
+  const [payMethod, setPayMethod] = useState("Cash");
+  const [payReceipt, setPayReceipt] = useState("");
+  const [payAmount, setPayAmount] = useState("");
+  const [payError, setPayError] = useState("");
   const selected = transactions.find((row) => row.requestId === selectedId);
   const docTypes = useMemo(
     () => Array.from(new Set(transactions.map((t) => t.service))).sort(),
@@ -1038,20 +1058,80 @@ export function TransactionHistoryPage() {
                       <div className="space-y-2">
                         <p className="text-sm">
                           {confirm === "Paid"
-                            ? `Record ${peso(selected.fee)} cash payment and issue a receipt?`
+                            ? "Record the payment collected and its official receipt number."
                             : `Refund ${peso(selected.fee)} for this rejected request?`}
                         </p>
+                        {/* FR-21: the receipt number is staff-entered, off the
+                            physical receipt — the system never invents one. */}
+                        {confirm === "Paid" && (
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <label className="text-xs font-semibold text-muted-foreground">
+                              Amount collected (₱)
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={payAmount}
+                                onChange={(e) => setPayAmount(e.target.value)}
+                                placeholder={String(selected.fee)}
+                                className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                              />
+                            </label>
+                            <label className="text-xs font-semibold text-muted-foreground">
+                              Method
+                              <select
+                                value={payMethod}
+                                onChange={(e) => setPayMethod(e.target.value)}
+                                className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                              >
+                                <option value="Cash">Cash</option>
+                                <option value="GCash">GCash</option>
+                                <option value="Bank transfer">Bank transfer</option>
+                              </select>
+                            </label>
+                            <label className="text-xs font-semibold text-muted-foreground sm:col-span-2">
+                              Official receipt no.
+                              <input
+                                value={payReceipt}
+                                onChange={(e) => setPayReceipt(e.target.value)}
+                                placeholder="e.g. OR-004821"
+                                required
+                                className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                              />
+                            </label>
+                          </div>
+                        )}
+                        {payError && <p className="text-xs text-destructive">{payError}</p>}
                         <div className="flex gap-2">
                           <Button
                             size="sm"
-                            onClick={() => {
-                              recordPayment(selected.rawRequestId, confirm);
+                            onClick={async () => {
+                              setPayError("");
+                              const result = await recordPayment(selected.rawRequestId, confirm, {
+                                method: payMethod,
+                                receiptNumber: payReceipt,
+                                amount: payAmount,
+                              });
+                              if (!result.ok) {
+                                setPayError(result.error);
+                                return;
+                              }
                               setConfirm(null);
+                              setPayReceipt("");
+                              setPayAmount("");
+                              setPayMethod("Cash");
                             }}
                           >
                             Confirm
                           </Button>
-                          <Button size="sm" variant="outline" onClick={() => setConfirm(null)}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setConfirm(null);
+                              setPayError("");
+                            }}
+                          >
                             Cancel
                           </Button>
                         </div>
@@ -1059,7 +1139,16 @@ export function TransactionHistoryPage() {
                     ) : (
                       <>
                         {canPay && (
-                          <Button size="sm" onClick={() => setConfirm("Paid")}>
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setPayReceipt("");
+                              setPayAmount("");
+                              setPayMethod("Cash");
+                              setPayError("");
+                              setConfirm("Paid");
+                            }}
+                          >
                             <CheckCircle2 className="h-4 w-4" />
                             Mark as Paid
                           </Button>

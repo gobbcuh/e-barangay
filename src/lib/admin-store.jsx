@@ -373,15 +373,29 @@ export function AdminProvider({ children }) {
   // and "Unpaid" are starting states set by the handle_new_document_request
   // trigger, never written here). Paying generates a sample receipt number;
   // refunding keeps the existing receipt so the record stays traceable.
+  // FR-21: "allow staff to record the fee paid and the official receipt
+  // number for a request." `details` is required (and receiptNumber
+  // required within it) on a "Paid" transition — this used to auto-generate
+  // a fake `OR-######` receipt number instead of letting staff enter the
+  // real one off the physical receipt, which didn't actually meet FR-21 (the
+  // system was inventing the record, not staff). `amount` lets staff record
+  // what was actually collected (e.g. a partial/adjusted fee) separately
+  // from `document_types.fee`, the request's standard fee.
   const recordPayment = useCallback(
-    async (rawRequestId, newStatus) => {
+    async (rawRequestId, newStatus, details = {}) => {
       const target = transactions.find((t) => t.rawRequestId === rawRequestId);
-      if (!target || !adminIdRef.current) return;
+      if (!target || !adminIdRef.current) return { ok: false, error: "Transaction not found." };
       const patch = { status: newStatus, recorded_by: adminIdRef.current };
       if (newStatus === "Paid") {
+        if (!details.receiptNumber?.trim()) {
+          return { ok: false, error: "Official receipt number is required." };
+        }
         patch.paid_at = new Date().toISOString();
-        patch.method = "Cash";
-        patch.receipt_number = `OR-${Math.floor(100000 + Math.random() * 900000)}`;
+        patch.method = details.method?.trim() || "Cash";
+        patch.receipt_number = details.receiptNumber.trim();
+        if (details.amount !== undefined && details.amount !== "") {
+          patch.amount = Number(details.amount);
+        }
       }
       const { error } = await supabase
         .from("transactions")
@@ -389,10 +403,11 @@ export function AdminProvider({ children }) {
         .eq("document_request_id", rawRequestId);
       if (error) {
         console.error("Failed to record payment", error);
-        return;
+        return { ok: false, error: error.message };
       }
       await fetchTransactions();
       await logAction(`Payment ${newStatus.toLowerCase()}`, "transactions", rawRequestId);
+      return { ok: true };
     },
     // logAction/fetchTransactions are declared below but stable; see note on
     // markFeedback above.

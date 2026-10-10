@@ -52,6 +52,9 @@ const templates = [
   "Certificate of Indigency",
   "Other Barangay Documents",
 ];
+// FR-11: the "queue of pending requests" is specifically these two statuses
+// (not every status filter) — see the `filtered` useMemo below.
+const PENDING_QUEUE_STATUSES = ["Submitted", "Under review"];
 function isTemplate(value) {
   return templates.some((template) => template === value);
 }
@@ -303,15 +306,20 @@ export function DocumentRequestsWorkspace() {
     : null;
   const draft = selected ? (drafts[selected.id] ?? fromRequest(selected)) : null;
   const prepared = selected ? generated[selected.id] : undefined;
-  const filtered = useMemo(
-    () =>
-      documents.filter(
-        (item) =>
-          (!statusFilter || String(item.status) === statusFilter) &&
-          Object.values(item).join(" ").toLowerCase().includes(query.toLowerCase()),
-      ),
-    [documents, query, statusFilter],
-  );
+  const filtered = useMemo(() => {
+    const matches = documents.filter(
+      (item) =>
+        (!statusFilter || String(item.status) === statusFilter) &&
+        Object.values(item).join(" ").toLowerCase().includes(query.toLowerCase()),
+    );
+    // FR-11: "show staff a queue of pending requests, oldest first." documents
+    // itself already arrives newest-first (fetchDocuments orders submitted_at
+    // descending, so recent activity surfaces first everywhere else); filtering
+    // preserves that relative order, so reversing it here gives the pending
+    // queue specifically — and only that queue — oldest-first without
+    // disturbing every other status view's newest-first ordering.
+    return PENDING_QUEUE_STATUSES.includes(statusFilter) ? [...matches].reverse() : matches;
+  }, [documents, query, statusFilter]);
   function change(field, value) {
     if (!selected || !draft) return;
     setDrafts((current) => ({ ...current, [selected.id]: { ...draft, [field]: value } }));

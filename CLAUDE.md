@@ -396,6 +396,76 @@ should now work end-to-end against real data. Still not yet verified in a
 live browser (same sandbox limitation as the rest of this file) — flag to
 Hans alongside the rest.
 
+## FR-11, FR-21, FR-09/BR-02/03/04, BR-05: four more gaps found re-checking exact wording, all built
+
+Continuing the exact-wording re-check (after FR-13/FR-07):
+- **FR-11** ("show staff a queue of pending requests, oldest first") —
+  `fetchDocuments()` orders `submitted_at` descending everywhere (so the
+  rest of the UI sees newest activity first), and nothing re-sorted the
+  pending view. `DocumentRequestsWorkspace.jsx`'s `filtered` now reverses
+  the (already-ordered) list specifically when the status filter is
+  `"Submitted"` or `"Under review"` (`PENDING_QUEUE_STATUSES`) — oldest
+  first for the actual pending queue, every other status filter unchanged.
+- **FR-21** ("allow staff to record the fee paid and the official receipt
+  number") — `recordPayment()` was auto-generating a fake `OR-######`
+  receipt number and hardcoding `method: "Cash"` instead of letting staff
+  enter the real ones. Now takes `{ method, receiptNumber, amount }`;
+  `receiptNumber` is required on a "Paid" transition (returns
+  `{ ok: false, error }` otherwise). `TransactionHistoryPage` (AdminPages.jsx)
+  now shows amount/method/receipt inputs in the "Mark as Paid" confirmation
+  instead of just a confirm button.
+- **FR-09 / BR-02 / BR-03 / BR-04** (reject a submission when required
+  proofs are missing, an eligibility rule isn't met, or the same type is
+  already pending) — none of these were checked before insert in
+  `request-document.jsx`; proofs were labeled "optional" even when
+  `document_types.required_proofs` was non-empty, there was no residency-
+  eligibility check against `document_types.minimum_residency_months`
+  (BR-02's "resided... at least six months", generalized), and an
+  already-pending request would only have surfaced as a raw Postgres
+  unique-violation message, not a stated reason. `submit()` now checks all
+  three before calling `addRequest()`.
+- **BR-05** ("a rejected verification or request must state a reason") —
+  document request rejection already required a reason
+  (`DocumentRequestsWorkspace.jsx`'s `confirmReject`); resident-verification
+  rejection (`ResidentVerificationPage`'s `decide("Rejected")`) didn't.
+  Now requires non-empty Admin Remarks first, matching the same pattern.
+
+All four lint/build clean. Not yet verified in a live browser (same
+sandbox limitation as the rest of this file).
+
+## FR-02: proof-of-residency upload — found NOT built, flagged rather than built
+
+Re-checking FR-02 ("allow a registered resident to upload proof of
+residency... and submit it for verification") against the exact wording
+found it was never actually built, and this one is being **flagged, not
+silently fixed**, because it's a bigger call than the others above:
+
+- `register.jsx`'s Step 3 ("Valid ID") only collects an ID **type and
+  number as two text fields** (`idType`, `idNumber`) — no file/image
+  upload exists anywhere in registration.
+- Worse: `register()` in `barangay-store.jsx` doesn't even send that typed
+  ID type/number to Supabase at all — it's collected in the form and then
+  silently dropped. Nothing about it is persisted.
+- `ResidentVerificationPage` (AdminPages.jsx) explicitly says, in the UI
+  itself: *"Valid ID and proof of residency are checked in person at the
+  Barangay 902 office before an account is registered — the portal does
+  not collect or store ID images."* Its ID preview card is labeled "Mock
+  document preview • No ID number collected." This reads like a deliberate
+  design choice someone made (possibly informed by the team's own
+  interview finding that barangays do this in person — see Notion "Mini
+  Insights," A3), but it was never logged as a Decision Log entry, and the
+  Backlog item (FR-02) is still `Status: Ready`, not `Done` or scoped out
+  like FR-25 was.
+
+Building this properly (a real file upload in registration, a new
+`profiles` column or similar, Storage + RLS for an upload before the
+resident has full read access, and rewriting the "checked in-person"
+admin UI) is a materially bigger and more disruptive change than FR-07/
+FR-13/FR-11/FR-21/BR-05 above, and it reverses UI copy that looks
+intentional rather than accidental. Flagged to Jasmin for a decision
+(build it for real vs. formally scope it out the way FR-25 was) rather
+than guessed at under the Oct 12/13 deadline.
+
 When embedding `profiles` from a table with more than one FK to it (e.g.
 `document_requests.resident_id` and `.reviewed_by`), disambiguate the
 PostgREST hint with the **column name**, not a guessed constraint name:

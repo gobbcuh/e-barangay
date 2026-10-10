@@ -59,6 +59,25 @@ const splitProofs = (value) =>
 
 const formatFee = (fee) => (Number(fee) > 0 ? `PHP ${Number(fee).toFixed(2)}` : "Free of charge");
 
+// FR-09: "reject a submission and state the reason when... a request of the
+// same type is already pending" — these are the statuses that still count
+// as pending for that check (mirrors DOCUMENT_STATUSES' pre-decision range).
+const PENDING_STATUSES = ["Submitted", "Under review"];
+
+// BR-02: "A Certificate of Residency is issued only to a person who has
+// resided in the barangay for at least six months" — generalized via
+// document_types.minimum_residency_months so any future document type with
+// a residency requirement is covered the same way, not just this one.
+function monthsResident(residentSince) {
+  if (!residentSince) return 0;
+  const since = new Date(residentSince);
+  if (Number.isNaN(since.getTime())) return 0;
+  const now = new Date();
+  let months = (now.getFullYear() - since.getFullYear()) * 12 + (now.getMonth() - since.getMonth());
+  if (now.getDate() < since.getDate()) months -= 1;
+  return Math.max(0, months);
+}
+
 function SectionCard({ step, title, description, icon: Icon, children, action }) {
   return (
     <Card className="p-5 sm:p-6">
@@ -178,7 +197,7 @@ function SummaryRow({ label, value }) {
 }
 
 function RequestDocument() {
-  const { user, addRequest, documentTypes } = useApp();
+  const { user, addRequest, documentTypes, requests } = useApp();
   const [form, setForm] = useState({
     type: "",
     purpose: "",
@@ -221,6 +240,27 @@ function RequestDocument() {
         "Please upload a document linking you to the minor (e.g. birth certificate or guardianship/custody document).";
     if (!signature) next.signature = "Your digital signature is required.";
     if (!confirmed) next.confirmed = "Please confirm that your information is correct.";
+
+    // FR-09 / BR-03: "a request cannot be submitted without [its required
+    // proofs]." Checked once a document type is actually selected, so the
+    // generic "select a document type" error above isn't piled on.
+    if (info && splitProofs(info.required_proofs).length > 0 && proofFiles.length === 0) {
+      next.proofFiles = `Please upload the required proof(s): ${splitProofs(info.required_proofs).join(", ")}.`;
+    }
+    // FR-09 / BR-04: "a request of the same type is already pending."
+    if (info && requests.some((r) => r.type === info.name && PENDING_STATUSES.includes(r.status))) {
+      next.type = `You already have a pending ${info.name} request. Please wait for a decision, or cancel it, before submitting another.`;
+    }
+    // FR-09 / BR-02: "an eligibility rule is not met" — generalized residency
+    // eligibility via document_types.minimum_residency_months.
+    if (
+      info &&
+      info.minimum_residency_months &&
+      monthsResident(user.resident_since) < info.minimum_residency_months
+    ) {
+      next.type = `${info.name} requires at least ${info.minimum_residency_months} months of residency in the barangay. Your account doesn't yet meet this.`;
+    }
+
     setErrors(next);
     if (Object.keys(next).length) return;
     setSubmitting(true);
@@ -418,12 +458,20 @@ function RequestDocument() {
 
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      Upload proofs (optional)
+                      {/* BR-03: required_proofs makes this mandatory, not optional
+                          — the upload input below has no `required` attribute
+                          since it's multi-file, so submit() enforces this instead. */}
+                      {splitProofs(info.required_proofs).length > 0
+                        ? "Upload required proofs"
+                        : "Upload proofs (optional)"}
                     </p>
                     <input
                       type="file"
                       multiple
-                      onChange={(e) => setProofFiles(Array.from(e.target.files ?? []))}
+                      onChange={(e) => {
+                        setProofFiles(Array.from(e.target.files ?? []));
+                        setErrors((prev) => ({ ...prev, proofFiles: undefined }));
+                      }}
                       className="mt-2 block w-full text-sm text-muted-foreground"
                     />
                     {proofFiles.length ? (
@@ -431,6 +479,9 @@ function RequestDocument() {
                         {proofFiles.length} file{proofFiles.length > 1 ? "s" : ""} selected.
                       </p>
                     ) : null}
+                    {errors.proofFiles && (
+                      <p className="mt-1 text-xs text-destructive">{errors.proofFiles}</p>
+                    )}
                   </div>
                 </div>
               </div>
