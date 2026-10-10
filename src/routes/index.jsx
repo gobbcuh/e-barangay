@@ -189,7 +189,7 @@ const publicCards = [
 ];
 function HomePage() {
   const navigate = useNavigate();
-  const { login, requestPasswordReset } = useApp();
+  const { login, logout, requestPasswordReset } = useApp();
   const [menuOpen, setMenuOpen] = useState(false);
   const [showAllOfficials, setShowAllOfficials] = useState(false);
   const [email, setEmail] = useState("");
@@ -231,10 +231,14 @@ function HomePage() {
       setError(result.error ?? "Incorrect email address or password. Please try again.");
       return;
     }
-    // One shared form: the account's profiles.role decides which portal opens.
+    // This form is residents-only — staff/admin have their own sign-in at
+    // /staff-login, not linked from any public page. A staff/admin account
+    // typed into this form is signed back out rather than routed through,
+    // so the two sign-ins stay genuinely separate rather than just
+    // branching from one shared form.
     if (result.role === "staff" || result.role === "admin") {
-      setMessage("Signed in. Opening the admin portal…");
-      navigate({ to: "/admin" });
+      await logout();
+      setError("This sign-in is for residents only.");
       return;
     }
     setMessage("Signed in. Opening the resident portal…");

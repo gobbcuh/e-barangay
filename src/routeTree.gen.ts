@@ -21,6 +21,7 @@ import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ReportRouteImport } from './routes/report'
 import { Route as RequestDocumentRouteImport } from './routes/request-document'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as StaffLoginRouteImport } from './routes/staff-login'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAnnouncementsRouteImport } from './routes/admin.announcements'
 import { Route as AdminDocumentRequestsRouteImport } from './routes/admin.document-requests'
@@ -91,6 +92,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StaffLoginRoute = StaffLoginRouteImport.update({
+  id: '/staff-login',
+  path: '/staff-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -151,6 +157,7 @@ export interface FileRoutesByFullPath {
   '/report': typeof ReportRoute
   '/request-document': typeof RequestDocumentRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/staff-login': typeof StaffLoginRoute
   '/admin/announcements': typeof AdminAnnouncementsRoute
   '/admin/document-requests': typeof AdminDocumentRequestsRoute
   '/admin/problem-reports': typeof AdminProblemReportsRoute
@@ -173,6 +180,7 @@ export interface FileRoutesByTo {
   '/report': typeof ReportRoute
   '/request-document': typeof RequestDocumentRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/staff-login': typeof StaffLoginRoute
   '/admin/announcements': typeof AdminAnnouncementsRoute
   '/admin/document-requests': typeof AdminDocumentRequestsRoute
   '/admin/problem-reports': typeof AdminProblemReportsRoute
@@ -197,6 +205,7 @@ export interface FileRoutesById {
   '/report': typeof ReportRoute
   '/request-document': typeof RequestDocumentRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/staff-login': typeof StaffLoginRoute
   '/admin/announcements': typeof AdminAnnouncementsRoute
   '/admin/document-requests': typeof AdminDocumentRequestsRoute
   '/admin/problem-reports': typeof AdminProblemReportsRoute
@@ -222,6 +231,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/request-document'
     | '/reset-password'
+    | '/staff-login'
     | '/admin/announcements'
     | '/admin/document-requests'
     | '/admin/problem-reports'
@@ -244,6 +254,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/request-document'
     | '/reset-password'
+    | '/staff-login'
     | '/admin/announcements'
     | '/admin/document-requests'
     | '/admin/problem-reports'
@@ -267,6 +278,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/request-document'
     | '/reset-password'
+    | '/staff-login'
     | '/admin/announcements'
     | '/admin/document-requests'
     | '/admin/problem-reports'
@@ -291,6 +303,7 @@ export interface RootRouteChildren {
   ReportRoute: typeof ReportRoute
   RequestDocumentRoute: typeof RequestDocumentRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  StaffLoginRoute: typeof StaffLoginRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -377,6 +390,13 @@ declare module '@tanstack/react-router' {
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/staff-login': {
+      id: '/staff-login'
+      path: '/staff-login'
+      fullPath: '/staff-login'
+      preLoaderRoute: typeof StaffLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -484,6 +504,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReportRoute: ReportRoute,
   RequestDocumentRoute: RequestDocumentRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  StaffLoginRoute: StaffLoginRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

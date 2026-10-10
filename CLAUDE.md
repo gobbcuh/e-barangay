@@ -178,6 +178,23 @@ Supabase project or run a browser).
 auto-creates the `profiles` row on signup, same transaction as the
 `auth.users` insert.
 
+## Staff/admin sign-in is a separate page, not a separate session type
+
+`/staff-login` (new) is a standalone sign-in form for staff/admin, not
+linked from any public nav — reached only by URL. The homepage form at
+`/` is resident-only now: each form rejects (and signs back out) a login
+whose `profiles.role` doesn't match what that page is for, rather than
+one shared form silently branching by role like before.
+
+Underneath, there is still exactly one `profiles` table and one Supabase
+Auth session — `admin` in admin-store.jsx is just `user` from
+barangay-store.jsx when its role is staff/admin (see `STAFF_ROLES`
+check). Splitting the sign-in into two pages doesn't change that, and
+doesn't need to: the ask was for a separate page/form people type
+credentials into, not a separate backend auth mechanism. There is still
+no self-registration for staff/admin on this page or anywhere else —
+FR-06 (below) already covers how those accounts are created, admin-only.
+
 ## FR-06: how admin-created staff accounts actually get created
 
 There's no backend server, so there's no privileged place to call
