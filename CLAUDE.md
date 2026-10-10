@@ -45,10 +45,13 @@ them exactly, in code, diagrams, and docs:
 - Foreign keys to `document_requests` on the new `transactions` table follow
   the same `document_request_id` rule — never `request_id`.
 
-## Real schema (verified live in Supabase, Oct 6 2026)
+## Real schema (verified live in Supabase, Oct 6 2026; `feedback` and
+`transactions` confirmed live Oct 10 2026)
 
-`feedback` and `transactions` below were added Oct 10 — see "Pending
-migrations" further down for their status.
+`feedback` and `transactions` below were added Oct 10 and confirmed applied
+to the live Supabase project the same day (Jasmin ran the migrations via the
+SQL Editor on her phone, then verified both tables in the Table Editor) —
+see "Migration history" further down.
 
 ```sql
 -- profiles ("Profile" in the Class Diagram; extends auth.users)
@@ -147,16 +150,19 @@ transactions (
 )
 ```
 
-## Pending migrations
+## Migration history
 
-`feedback` and `transactions` (above) exist in this file and in code
-(`admin-store.jsx`) but are **not yet applied to the live Supabase
-project** — Jasmin applies these herself from her phone via the Supabase
-SQL Editor, since she's device-limited this week. Run
-`supabase/migrations/*.sql` in filename order; see
-`supabase/migrations/README.md`. Until applied, any staff/admin feedback or
-transaction-history screen, and the resident feedback form, will error on
-insert/select — this is expected until the migration runs, not a code bug.
+`feedback` and `transactions` (above) were added via
+`supabase/migrations/20261010_add_feedback.sql` and
+`20261011_add_transactions.sql` (see `supabase/migrations/README.md` for how
+they're run — Jasmin applies these herself from her phone via the Supabase
+SQL Editor, since she's device-limited this week). **Both migrations were
+applied and confirmed live on Oct 10 2026** — Jasmin ran them via the SQL
+Editor and verified both tables in the Table Editor. `/feedback`,
+`/admin/resident-feedback`, and `/admin/transaction-history` should now work
+end-to-end against real data, pending an actual UI/browser test (not yet
+done — blocked on Jasmin having a laptop to test frontend+backend together;
+this sandbox also cannot reach the live Supabase project directly).
 
 `auth.users` is Supabase-managed, not part of our own design;
 `profiles.owner_id` is the connection point. A `handle_new_user()` trigger

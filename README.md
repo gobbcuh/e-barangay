@@ -49,11 +49,12 @@ format`. There is no automated test suite yet — testing is manual.
 ### Database migrations
 
 Most of the schema already exists in the Supabase project. A few newer
-tables (currently `feedback` and `transactions`) are added via one-off SQL
+tables (currently `feedback` and `transactions`) were added via one-off SQL
 scripts in `supabase/migrations/` instead — see that folder's README for
-how to run them (works from a phone browser, no local tooling needed).
-Check there if a page errors specifically on load/submit; it may mean a
-migration hasn't been applied to this project yet.
+how they were run (works from a phone browser, no local tooling needed).
+Both have been applied and confirmed live (Oct 10 2026). If a new migration
+gets added later and a page errors specifically on load/submit, check
+there — it may mean that migration hasn't been applied yet.
 
 ## Signing in
 
@@ -89,13 +90,12 @@ the Resident Verification page in the admin portal.
 ## Known gaps — flag anything odd, but these are expected for now
 
 - `/feedback`, `/admin/resident-feedback`, and `/admin/transaction-history`
-  now have real backing tables, but until the migrations above are run on
-  this Supabase project, they'll error on load/submit instead of silently
-  doing nothing — that's expected until the migration runs, not a bug.
-- If you hit an error on the staff/admin document-requests or
-  problem-reports queue specifically (not elsewhere), it may be a Supabase
-  foreign-key naming mismatch we haven't verified live yet — screenshot the
-  error and flag it, don't assume it's expected.
+  now have real backing tables (`feedback`, `transactions`), and the
+  migrations creating them are confirmed applied to the live Supabase
+  project. They have not yet been exercised in a real browser against the
+  live backend (blocked on having a laptop to test frontend+backend
+  together) — if something errors here, screenshot it and flag it, it is
+  not an "expected until migration runs" gap anymore.
 
 ## Reporting issues
 
