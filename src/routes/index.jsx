@@ -286,6 +286,14 @@ function HomePage() {
                 {item.label}
               </a>
             ))}
+            {/* FR-17: announcements are public — no login required — so they
+                get a real nav link here, not just reachability by typing the URL. */}
+            <Link
+              to="/announcements"
+              className="flex items-center border-b-2 border-transparent px-3 text-sm font-medium text-nav-muted transition hover:border-gold hover:text-primary-foreground"
+            >
+              Announcements
+            </Link>
           </nav>
 
           <Button
@@ -316,6 +324,13 @@ function HomePage() {
                   {item.label}
                 </a>
               ))}
+              <Link
+                to="/announcements"
+                className="rounded-md px-3 py-3 text-sm font-medium text-nav-muted transition hover:bg-nav-hover hover:text-primary-foreground"
+                onClick={() => setMenuOpen(false)}
+              >
+                Announcements
+              </Link>
             </div>
           </nav>
         ) : null}

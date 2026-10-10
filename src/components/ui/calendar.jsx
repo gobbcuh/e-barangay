@@ -2,8 +2,57 @@
 import * as React from "react";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { DayPicker, getDefaultClassNames } from "react-day-picker";
+import * as SelectPrimitive from "@radix-ui/react-select";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
+
+// The month/year dropdown in `captionLayout="dropdown"` is normally a
+// native <select> stacked invisibly on top of the visible caption label
+// (DayPicker's own composition). That works standalone, but a native
+// <select>'s option list isn't a DOM node Radix's Popover can see, so
+// opening it registers as a "click outside" and Radix closes the Popover
+// before the user can pick an option (reported: calendar dropdown "exits
+// right away"). Swapping in Radix's own Select here keeps the exact same
+// invisible-overlay look, but Radix Popover and Radix Select coordinate
+// through the same dismissable-layer stack, so picking a month/year no
+// longer closes the parent Popover.
+function CalendarSelect({ className, style, value, onChange, disabled, children, ...rest }) {
+  return (
+    <SelectPrimitive.Root
+      value={value === undefined || value === null ? undefined : String(value)}
+      onValueChange={(next) => onChange?.({ target: { value: next } })}
+      disabled={disabled}
+    >
+      <SelectPrimitive.Trigger
+        className={cn("absolute inset-0 cursor-pointer opacity-0", className)}
+        style={style}
+        {...rest}
+      >
+        <SelectPrimitive.Value />
+      </SelectPrimitive.Trigger>
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content
+          position="popper"
+          sideOffset={4}
+          className="relative z-50 max-h-64 min-w-[6rem] overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-md"
+        >
+          <SelectPrimitive.Viewport className="p-1">{children}</SelectPrimitive.Viewport>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
+  );
+}
+function CalendarOption({ value, disabled, children }) {
+  return (
+    <SelectPrimitive.Item
+      value={String(value)}
+      disabled={disabled}
+      className="relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-2 pr-2 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+    >
+      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+    </SelectPrimitive.Item>
+  );
+}
 function Calendar({
   className,
   classNames,
@@ -112,6 +161,8 @@ function Calendar({
           return <ChevronDownIcon className={cn("size-4", className)} {...props} />;
         },
         DayButton: CalendarDayButton,
+        Select: CalendarSelect,
+        Option: CalendarOption,
         WeekNumber: ({ children, ...props }) => {
           return (
             <td {...props}>

@@ -15,6 +15,7 @@ import { AppProvider, useApp } from "@/lib/barangay-store";
 import ResidentShell from "@/components/ResidentShell";
 import { AdminProvider, useAdmin } from "@/lib/admin-store";
 import { AdminShell } from "@/components/AdminShell";
+import logo from "@/assets/barangay-logo.png";
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -120,10 +121,40 @@ const RESIDENT_PATHS = [
   "/my-reports",
   "/request-document",
   "/my-requests",
-  "/announcements",
   "/feedback",
   "/profile",
 ];
+// FR-17: announcements must be publicly viewable without logging in, so
+// this path is intentionally excluded from RESIDENT_PATHS above. Signed-in,
+// verified residents still get the full resident nav (PortalGate below);
+// everyone else sees the same page under a minimal public header instead
+// of being redirected away.
+function PublicShell({ children }) {
+  return (
+    <div className="min-h-screen bg-background">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-border bg-primary px-5 py-3.5 text-primary-foreground">
+        <Link to="/" className="flex items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white">
+            <img src={logo} alt="Barangay 902 logo" className="h-7 w-7 object-contain" />
+          </span>
+          <span>
+            <strong className="block text-sm font-bold leading-tight">E-Barangay 902</strong>
+            <span className="block text-xs text-primary-foreground/60">
+              Zone 100 · District 6 · Maynila
+            </span>
+          </span>
+        </Link>
+        <Link
+          to="/"
+          className="rounded-md border border-primary-foreground/30 px-3 py-1.5 text-xs font-semibold transition hover:bg-primary-foreground/10"
+        >
+          ← Back to Home
+        </Link>
+      </header>
+      <main className="mx-auto max-w-5xl px-5 py-8">{children}</main>
+    </div>
+  );
+}
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   return (
@@ -142,6 +173,7 @@ function PortalGate() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const isAdminArea = pathname === "/admin" || pathname.startsWith("/admin/");
+  const isAnnouncements = pathname === "/announcements";
   const isResidentArea = RESIDENT_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),
   );
@@ -152,6 +184,23 @@ function PortalGate() {
     if (isResidentArea && !residentAllowed && restored) navigate({ to: "/" });
     if (isAdminArea && !admin && adminRestored) navigate({ to: "/" });
   }, [isResidentArea, isAdminArea, restored, adminRestored, residentAllowed, admin, navigate]);
+  if (isAnnouncements) {
+    // Give a signed-in, verified resident the normal resident nav; anyone
+    // else (not signed in, pending, or rejected) still gets the page, just
+    // under the public header instead of the resident sidebar.
+    if (residentAllowed) {
+      return (
+        <ResidentShell>
+          <Outlet />
+        </ResidentShell>
+      );
+    }
+    return (
+      <PublicShell>
+        <Outlet />
+      </PublicShell>
+    );
+  }
   if (isAdminArea) {
     if (!admin)
       return (
