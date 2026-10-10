@@ -64,3 +64,17 @@ export async function uploadFile(bucket, ownerId, file) {
   if (error) throw error;
   return path;
 }
+
+// FR-13: uploads generated certificate PDF bytes (pdf-lib's .save() output,
+// a Uint8Array — not a File/Blob) and returns the storage path to save in
+// certificates.pdf_path. upsert: true because re-issuing a certificate for
+// the same request (e.g. staff re-generates after a correction) should
+// overwrite, not pile up duplicate files.
+export async function uploadPdfBytes(bucket, ownerId, bytes, label = "certificate") {
+  const path = `${ownerId}/${label}.pdf`;
+  const { error } = await supabase.storage
+    .from(bucket)
+    .upload(path, bytes, { contentType: "application/pdf", upsert: true });
+  if (error) throw error;
+  return path;
+}

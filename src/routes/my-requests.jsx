@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { FolderOpen, BellRing } from "lucide-react";
+import { FolderOpen, BellRing, FileDown } from "lucide-react";
 import { useApp } from "@/lib/barangay-store";
 import { useAdmin } from "@/lib/admin-store";
 import { Button, Card, EmptyState, PageHeader, StatusBadge } from "@/components/ui-kit";
@@ -50,6 +50,11 @@ function MyRequests() {
       ...r,
       status: live?.status ?? r.status,
       updatedAt: live?.updatedAt,
+      // FR-13: certificateUrl is a short-lived signed link; admin-store's
+      // `documents` and barangay-store's `requests` each compute it
+      // independently off the same `certificates` row, so prefer whichever
+      // one actually has it rather than assuming one side is fresher.
+      certificateUrl: live?.certificateUrl ?? r.certificateUrl,
     };
   });
   const ready = requests.filter((r) => r.status === "Ready for pickup");
@@ -115,6 +120,27 @@ function MyRequests() {
                 <p className="mt-3 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground">
                   Pickup notification: Your document is ready at the Barangay Hall.
                 </p>
+              ) : null}
+              {/* FR-13: printable PDF certificate, available once staff mark the
+                  request ready (or after it's released) and a certificate row
+                  with a pdf_path exists. */}
+              {r.status === "Ready for pickup" || r.status === "Released" ? (
+                r.certificateUrl ? (
+                  <a
+                    href={r.certificateUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-3 inline-flex items-center gap-2 rounded-xl border border-secondary/30 bg-secondary/10 px-3 py-2 text-sm font-medium text-secondary hover:bg-secondary/20"
+                  >
+                    <FileDown className="h-4 w-4" />
+                    View / Download Certificate (PDF)
+                  </a>
+                ) : (
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Your certificate is being prepared. Check back shortly or ask at the Barangay
+                    Hall.
+                  </p>
+                )
               ) : null}
               {CANCELLABLE_STATUSES.includes(r.status) ? (
                 <div className="mt-3">

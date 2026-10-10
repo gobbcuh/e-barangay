@@ -10,7 +10,8 @@ import {
 import { useApp } from "@/lib/barangay-store";
 import { supabase } from "@/supabaseClient";
 import { createProvisionClient } from "@/lib/supabaseProvisionClient";
-import { BUCKETS, getSignedUrl } from "@/lib/storage";
+import { BUCKETS, getSignedUrl, uploadPdfBytes } from "@/lib/storage";
+import { buildCertificatePdf } from "@/lib/certificate-pdf";
 
 // profiles.role values that may open the admin portal.
 const STAFF_ROLES = ["staff", "admin"];
@@ -117,6 +118,15 @@ async function toDocument(row) {
   const signature = row.signature_path
     ? await getSignedUrl(BUCKETS.signatures, row.signature_path)
     : null;
+  // FR-13: certificates is a 1:1 relation (unique document_request_id) —
+  // PostgREST may still hand it back as a single-item array depending on
+  // the join shape, so accept either.
+  const certificate = Array.isArray(row.certificates)
+    ? row.certificates[0]
+    : row.certificates;
+  const certificateUrl = certificate?.pdf_path
+    ? await getSignedUrl(BUCKETS.certificates, certificate.pdf_path)
+    : null;
   return {
     id: row.reference_number,
     rawId: row.id,
@@ -141,6 +151,7 @@ async function toDocument(row) {
     confirmed: Boolean(signature),
     signature,
     proofs,
+    certificateUrl,
     date: formatDate(row.submitted_at),
     reportedAt: formatDateTime(row.submitted_at),
     updatedAt: row.decided_at ? formatDateTime(row.decided_at) : formatDateTime(row.submitted_at),
@@ -420,7 +431,7 @@ export function AdminProvider({ children }) {
     const { data, error } = await supabase
       .from("document_requests")
       .select(
-        "*, document_types(name, fee, validity_days), resident:profiles!resident_id(id, full_name, date_of_birth, address, contact_number, email), proofs(file_path, proof_type)",
+        "*, document_types(name, fee, validity_days), resident:profiles!resident_id(id, full_name, date_of_birth, address, contact_number, email), proofs(file_path, proof_type), certificates(pdf_path)",
       )
       .order("submitted_at", { ascending: false });
     if (error) {
@@ -671,11 +682,41 @@ export function AdminProvider({ children }) {
         const issue = new Date();
         const validUntil = new Date(issue);
         validUntil.setDate(validUntil.getDate() + (target.validityDays ?? 180));
+        const issueDateStr = issue.toISOString().slice(0, 10);
+        const validUntilStr = validUntil.toISOString().slice(0, 10);
+
+        // FR-13: generate the actual certificate PDF (pdf-lib, entirely
+        // client-side — no backend needed) and store only its path, never
+        // the bytes themselves, in the certificates row (see CLAUDE.md
+        // "File handling"). A PDF failure shouldn't block the status
+        // change itself — staff can still see the request moved forward,
+        // and the certificate row is still issued with pdf_path left
+        // null rather than silently dropping the whole update.
+        let pdfPath = null;
+        try {
+          const bytes = await buildCertificatePdf({
+            referenceNumber: target.id,
+            documentType: target.type,
+            applicantName: target.resident,
+            applicantAddress: target.address,
+            purpose: target.purpose,
+            issueDate: issueDateStr,
+            validUntil: validUntilStr,
+            preparedBy: admin?.fullName ?? "Barangay Staff",
+            isForMinor: target.isForMinor,
+            minorName: target.minorName,
+          });
+          pdfPath = await uploadPdfBytes(BUCKETS.certificates, target.rawId, bytes);
+        } catch (pdfError) {
+          console.error("Failed to generate/upload certificate PDF", pdfError);
+        }
+
         const { error: certError } = await supabase.from("certificates").insert({
           document_request_id: target.rawId,
-          issue_date: issue.toISOString().slice(0, 10),
-          valid_until: validUntil.toISOString().slice(0, 10),
+          issue_date: issueDateStr,
+          valid_until: validUntilStr,
           prepared_by: adminIdRef.current,
+          pdf_path: pdfPath,
         });
         if (certError) console.error("Failed to issue certificate record", certError);
       }
@@ -685,7 +726,7 @@ export function AdminProvider({ children }) {
       else if (updates.remarks !== undefined)
         await logAction("Remarks updated", "document_requests", target.rawId);
     },
-    [documents, fetchDocuments, logAction],
+    [documents, fetchDocuments, logAction, admin],
   );
 
   // updates: { status?: one of REPORT_STATUSES, remarks?: string, priority?: one of REPORT_PRIORITIES }

@@ -550,6 +550,29 @@ export function DocumentRequestsWorkspace() {
                   <Info label="Fee" value={peso(selected.fee)} />
                   <Info label="Purpose" value={selected.purpose} wide />
                 </section>
+                {/* FR-13: the certificate PDF is generated automatically
+                    when the request reaches "Ready for pickup" (see
+                    updateDocument() in admin-store.jsx) — nothing to
+                    trigger here, just a link to the result. */}
+                {["Ready for pickup", "Released"].includes(selected.status) ? (
+                  <section className="flex items-center justify-between gap-3 border-t border-border pt-5">
+                    <div>
+                      <h3 className="text-sm font-bold text-primary">Certificate</h3>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {selected.certificateUrl
+                          ? "Generated automatically when this request reached Ready for pickup."
+                          : "Certificate PDF could not be generated — check the browser console from when this was marked Ready for pickup, or re-trigger by moving the status back and forward."}
+                      </p>
+                    </div>
+                    {selected.certificateUrl ? (
+                      <Button variant="outline" size="sm" asChild>
+                        <a href={selected.certificateUrl} target="_blank" rel="noreferrer">
+                          View / Download PDF
+                        </a>
+                      </Button>
+                    ) : null}
+                  </section>
+                ) : null}
                 {/* Read-only — payment is recorded from Transaction History,
                     which already owns that action (see CLAUDE.md
                     `transactions`); this just surfaces the current state

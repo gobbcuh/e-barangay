@@ -67,7 +67,16 @@ const today = () => new Date().toISOString().slice(0, 10);
 // document_requests has no resident-info columns of its own (name, birthday,
 // address, contact live on profiles) — those stay client-side for the
 // receipt/signature only and are never written to this table.
-function toRequest(row) {
+// FR-13: certificateUrl is a short-lived signed link to the generated
+// certificate PDF (see certificate-pdf.js / admin-store.jsx's
+// updateDocument), present once staff mark the request "Ready for
+// pickup". certificates is a 1:1 relation but PostgREST can hand it back
+// as a single-item array depending on the join shape, so accept either.
+async function toRequest(row) {
+  const certificate = Array.isArray(row.certificates) ? row.certificates[0] : row.certificates;
+  const certificateUrl = certificate?.pdf_path
+    ? await getSignedUrl(BUCKETS.certificates, certificate.pdf_path)
+    : null;
   return {
     id: row.reference_number,
     rawId: row.id,
@@ -78,6 +87,7 @@ function toRequest(row) {
     minorName: row.minor_name,
     status: row.status,
     decisionReason: row.decision_reason,
+    certificateUrl,
     date: row.submitted_at?.slice(0, 10),
   };
 }
@@ -278,14 +288,14 @@ export function AppProvider({ children }) {
     }
     const { data, error } = await supabase
       .from("document_requests")
-      .select("*, document_types(name, fee)")
+      .select("*, document_types(name, fee), certificates(pdf_path)")
       .eq("resident_id", residentId)
       .order("submitted_at", { ascending: false });
     if (error) {
       console.error("Failed to load document requests", error);
       return;
     }
-    setMyRequests((data ?? []).map(toRequest));
+    setMyRequests(await Promise.all((data ?? []).map(toRequest)));
   }, []);
 
   useEffect(() => {
@@ -613,7 +623,7 @@ export function AppProvider({ children }) {
       }
 
       setSeq((s) => s + 1);
-      const req = toRequest(row);
+      const req = await toRequest(row);
       setMyRequests((prev) => [req, ...prev]);
       return req;
     },
@@ -635,7 +645,8 @@ export function AppProvider({ children }) {
     if (error) {
       return { ok: false, error: "This request can no longer be cancelled." };
     }
-    setMyRequests((prev) => prev.map((r) => (r.id === requestId ? toRequest(data) : r)));
+    const updated = await toRequest(data);
+    setMyRequests((prev) => prev.map((r) => (r.id === requestId ? updated : r)));
     return { ok: true };
   }, []);
 
