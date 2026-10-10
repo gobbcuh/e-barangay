@@ -71,6 +71,7 @@ const EMPTY = {
   landmark: "",
   idType: "",
   idNumber: "",
+  proofFile: null,
   password: "",
   confirmPassword: "",
 };
@@ -163,6 +164,9 @@ function Register() {
     if (target === 3) {
       if (!form.idType) next.idType = "Please select a valid ID type.";
       if (!form.idNumber.trim()) next.idNumber = "Valid ID number is required.";
+      if (!form.proofFile)
+        next.proofFile =
+          "Please upload a photo of your valid ID or proof of residency (e.g. a homeowners' association certificate).";
     }
     if (target === 4) {
       if (form.password.length < 8) next.password = "Password must be at least 8 characters.";
@@ -211,6 +215,9 @@ function Register() {
       Roads: form.Roads,
       landmark: form.landmark.trim(),
       validId: `${form.idType} — ${form.idNumber.trim()}`,
+      idType: form.idType,
+      idNumber: form.idNumber.trim(),
+      proofFile: form.proofFile,
       password: form.password,
     });
 
@@ -397,6 +404,27 @@ function Register() {
                     placeholder="e.g. 1234-5678-9012"
                   />
                 </Field>
+
+                <div className="sm:col-span-2">
+                  <Field
+                    label="Upload Proof of Residency (photo of your valid ID, or a homeowners' association certificate)"
+                    error={errors.proofFile}
+                  >
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] ?? null;
+                        setForm((prev) => ({ ...prev, proofFile: file }));
+                        setErrors((prev) => ({ ...prev, proofFile: undefined }));
+                      }}
+                      className="block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-secondary-foreground"
+                    />
+                  </Field>
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    This is reviewed by barangay staff before your account is verified.
+                  </p>
+                </div>
               </div>
             </Card>
           ) : null}
@@ -423,6 +451,10 @@ function Register() {
                   <SummaryRow
                     label="Valid ID"
                     value={form.idType && form.idNumber ? `${form.idType} — ${form.idNumber}` : ""}
+                  />
+                  <SummaryRow
+                    label="Proof of Residency"
+                    value={form.proofFile ? form.proofFile.name : ""}
                   />
                 </div>
               </Card>

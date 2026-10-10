@@ -74,7 +74,14 @@ export const DOCUMENT_STATUSES = [
 export const REPORT_STATUSES = ["Pending Review", "In Progress", "Resolved", "Referred", "Closed"];
 export const REPORT_PRIORITIES = ["Low", "Medium", "High"];
 
-function toResident(profile) {
+// FR-02/FR-03: proofUrl is a short-lived signed link to the uploaded
+// proof-of-residency/valid-ID file (registration flow in register.jsx /
+// barangay-store.jsx's register()). Older accounts registered before this
+// was built have no file on record, so proofUrl is null for them.
+async function toResident(profile) {
+  const proofUrl = profile.proof_of_residency_path
+    ? await getSignedUrl(BUCKETS.residencyProofs, profile.proof_of_residency_path)
+    : null;
   return {
     id: `REG-${String(profile.id).slice(0, 8).toUpperCase()}`,
     rawId: profile.id,
@@ -87,6 +94,9 @@ function toResident(profile) {
     residentSince: profile.resident_since,
     remarks: profile.verification_note ?? "",
     status: VERIFICATION_LABEL[profile.verification_status] ?? VERIFICATION_LABEL.pending,
+    idType: profile.id_type ?? "",
+    idNumber: profile.id_number ?? "",
+    proofUrl,
   };
 }
 
@@ -441,7 +451,7 @@ export function AdminProvider({ children }) {
       console.error("Failed to load residents", error);
       return;
     }
-    setResidents((data ?? []).map(toResident));
+    setResidents(await Promise.all((data ?? []).map(toResident)));
   }, []);
 
   const fetchStaffAccounts = useCallback(async () => {

@@ -8,6 +8,9 @@ export const BUCKETS = {
   proofs: "proofs",
   photos: "photos",
   certificates: "certificates",
+  // FR-02: proof of residency/valid ID, uploaded at registration (see
+  // supabase/migrations/20261010_add_fr02_residency_proof.sql).
+  residencyProofs: "residency-proofs",
 };
 
 // SignaturePad gives us canvas.toDataURL("image/png") — convert that back

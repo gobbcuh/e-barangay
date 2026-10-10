@@ -64,7 +64,8 @@ profiles (
     check (verification_status in ('pending','verified','rejected')),
   verification_note text, privacy_consent_at timestamptz,
   created_at timestamptz not null default now(),
-  is_active boolean not null default true  -- added Oct 10, FR-06 (deactivate without deleting); confirmed live same day
+  is_active boolean not null default true,  -- added Oct 10, FR-06 (deactivate without deleting); confirmed live same day
+  id_type text, id_number text, proof_of_residency_path text  -- added Oct 10, FR-02 (upload proof of residency at registration)
 )
 
 document_types (
@@ -433,38 +434,65 @@ Continuing the exact-wording re-check (after FR-13/FR-07):
 All four lint/build clean. Not yet verified in a live browser (same
 sandbox limitation as the rest of this file).
 
-## FR-02: proof-of-residency upload — found NOT built, flagged rather than built
+## FR-02: proof-of-residency upload — found NOT built, then built (Oct 10)
 
 Re-checking FR-02 ("allow a registered resident to upload proof of
 residency... and submit it for verification") against the exact wording
-found it was never actually built, and this one is being **flagged, not
-silently fixed**, because it's a bigger call than the others above:
+first found it was never actually built:
 
-- `register.jsx`'s Step 3 ("Valid ID") only collects an ID **type and
+- `register.jsx`'s Step 3 ("Valid ID") only collected an ID **type and
   number as two text fields** (`idType`, `idNumber`) — no file/image
-  upload exists anywhere in registration.
-- Worse: `register()` in `barangay-store.jsx` doesn't even send that typed
-  ID type/number to Supabase at all — it's collected in the form and then
-  silently dropped. Nothing about it is persisted.
-- `ResidentVerificationPage` (AdminPages.jsx) explicitly says, in the UI
+  upload existed anywhere in registration.
+- Worse: `register()` in `barangay-store.jsx` didn't even send that typed
+  ID type/number to Supabase at all — it was collected in the form and
+  then silently dropped, never persisted.
+- `ResidentVerificationPage` (AdminPages.jsx) explicitly said, in the UI
   itself: *"Valid ID and proof of residency are checked in person at the
   Barangay 902 office before an account is registered — the portal does
-  not collect or store ID images."* Its ID preview card is labeled "Mock
-  document preview • No ID number collected." This reads like a deliberate
-  design choice someone made (possibly informed by the team's own
-  interview finding that barangays do this in person — see Notion "Mini
-  Insights," A3), but it was never logged as a Decision Log entry, and the
-  Backlog item (FR-02) is still `Status: Ready`, not `Done` or scoped out
-  like FR-25 was.
+  not collect or store ID images,"* with a mock, data-free preview card.
 
-Building this properly (a real file upload in registration, a new
-`profiles` column or similar, Storage + RLS for an upload before the
-resident has full read access, and rewriting the "checked in-person"
-admin UI) is a materially bigger and more disruptive change than FR-07/
-FR-13/FR-11/FR-21/BR-05 above, and it reverses UI copy that looks
-intentional rather than accidental. Flagged to Jasmin for a decision
-(build it for real vs. formally scope it out the way FR-25 was) rather
-than guessed at under the Oct 12/13 deadline.
+This was initially flagged to Jasmin rather than silently fixed, since it
+was a bigger/more disruptive change than the other gaps found that day and
+reversed UI copy that read as a deliberate design choice. Jasmin confirmed
+(Oct 10) to build it for real. Built as:
+
+- `register.jsx` Step 3 — added a required file input (`proofFile`,
+  image or PDF) alongside the existing ID type/number fields, with
+  validation and a summary row on the review step.
+- `barangay-store.jsx`'s `register()` — after `auth.signUp()`, while the
+  session returned by signUp is still live (before the existing
+  sign-out-the-new-account step), uploads the file via `uploadFile()` to
+  the new `residency-proofs` bucket at `${auth uid}/...`, then updates the
+  just-created `profiles` row with `id_type`, `id_number`, and
+  `proof_of_residency_path`. Wrapped in try/catch so a storage hiccup
+  doesn't block account creation itself — the account still needs to
+  exist so staff can follow up. **Caveat, not yet confirmed either way:**
+  this only works if Supabase Auth's "Confirm email" setting is off, so
+  `signUp()` returns a session immediately — if it's on, there's no
+  authenticated client available yet to upload with, and this upload
+  would need to move to a one-time step after the resident's first
+  sign-in instead. Not checked in the dashboard yet; flag to Hans.
+- `supabase/migrations/20261010_add_fr02_residency_proof.sql` — adds
+  `profiles.id_type`/`id_number`/`proof_of_residency_path`, a narrow
+  resident-self-update RLS policy on `profiles` (row-level only, same
+  frontend-trust-boundary caveat as the FR-19 cancel policy), the private
+  `residency-proofs` Storage bucket, and its RLS (resident reads/writes
+  only their own `${auth.uid()}/...` path; staff/admin read all).
+- `admin-store.jsx`'s `toResident()` — now resolves `idType`, `idNumber`,
+  and a signed `proofUrl` for the uploaded file (same signed-URL pattern
+  as everywhere else); `fetchResidents()` is now `async`/`Promise.all`
+  to match.
+- `AdminPages.jsx`'s `ResidentVerificationPage` — replaced the mock
+  "checked in person" copy with the real ID type/number and a "View
+  uploaded proof of residency" link (signed URL, opens in a new tab); for
+  any account that predates this (no file on record), shows a plain note
+  that it wasn't collected and suggests an in-person check instead of
+  claiming the system never does this.
+
+Not yet verified in a live browser (same sandbox limitation as the rest of
+this file, plus the Confirm-email caveat above) — flag to Hans alongside
+the rest. **`20261010_add_fr02_residency_proof.sql` still needs to be run**
+by Jasmin via the SQL Editor before any of this works against real data.
 
 When embedding `profiles` from a table with more than one FK to it (e.g.
 `document_requests.resident_id` and `.reviewed_by`), disambiguate the

@@ -458,6 +458,36 @@ export function AppProvider({ children }) {
     if (result.user && result.user.identities?.length === 0) {
       return { ok: false, error: "This email is already registered." };
     }
+
+    // FR-02: upload the proof-of-residency/valid-ID file and save the typed
+    // ID type/number. This can only happen while `result.session` exists —
+    // if email confirmation is turned on in Supabase Auth, signUp() returns
+    // no session and there is no authenticated client to upload with until
+    // the resident confirms their email and signs in for the first time.
+    // This project's registration flow (step 4's "Pending Verification"
+    // copy, and the pre-existing signOut-if-present line below) assumes
+    // confirmation is off, so this is the normal path; if that assumption
+    // changes, this upload needs to move to a one-time "finish your
+    // registration" step after first sign-in instead.
+    if (result.session && data.proofFile) {
+      try {
+        const proofPath = await uploadFile(BUCKETS.residencyProofs, result.user.id, data.proofFile);
+        const { error: proofError } = await supabase
+          .from("profiles")
+          .update({
+            id_type: data.idType,
+            id_number: data.idNumber,
+            proof_of_residency_path: proofPath,
+          })
+          .eq("owner_id", result.user.id);
+        if (proofError) console.error("Failed to save proof of residency", proofError);
+      } catch (uploadError) {
+        // Don't fail the whole registration over a storage hiccup — the
+        // account still needs to exist so staff can follow up.
+        console.error("Failed to upload proof of residency", uploadError);
+      }
+    }
+
     // New residents stay signed out until the barangay office verifies them.
     if (result.session) await supabase.auth.signOut();
     return { ok: true, user: result.user };

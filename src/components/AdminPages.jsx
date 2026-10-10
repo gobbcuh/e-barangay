@@ -222,53 +222,6 @@ function VerificationField({ label, children, icon: Icon }) {
     </div>
   );
 }
-function DocumentPreview({ title, type, resident, compact = false }) {
-  return (
-    <figure className="overflow-hidden rounded-md border border-border bg-muted/50">
-      <div
-        className={`relative overflow-hidden bg-paper p-4 text-paper-ink ${compact ? "min-h-44" : "min-h-56"}`}
-      >
-        <div className="absolute inset-x-0 top-0 h-1.5 bg-primary" />
-        <div className="flex items-start gap-3 border-b border-border pb-3">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-accent text-primary">
-            <ShieldCheck className="h-6 w-6" />
-          </span>
-          <div>
-            <p className="text-[10px] font-bold uppercase text-muted-foreground">
-              Barangay 902 • Sample upload
-            </p>
-            <p className="mt-1 text-sm font-bold text-primary">{type}</p>
-          </div>
-        </div>
-        <div className="mt-4 grid grid-cols-[72px_1fr] gap-4">
-          <span className="flex h-20 items-center justify-center rounded-md bg-muted text-xl font-bold text-primary">
-            {resident
-              .split(" ")
-              .map((part) => part.charAt(0))
-              .slice(0, 2)
-              .join("")}
-          </span>
-          <div className="space-y-2">
-            <div>
-              <p className="text-[9px] font-bold uppercase text-muted-foreground">Name</p>
-              <p className="text-xs font-semibold">{resident}</p>
-            </div>
-            <div className="h-2 w-full rounded-full bg-muted" />
-            <div className="h-2 w-4/5 rounded-full bg-muted" />
-            <div className="h-2 w-2/3 rounded-full bg-muted" />
-          </div>
-        </div>
-        <div className="mt-4 rounded-md border border-dashed border-input px-3 py-2 text-center text-[10px] font-semibold text-muted-foreground">
-          Mock document preview • No ID number collected
-        </div>
-      </div>
-      <figcaption className="flex items-center gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-        <FileImage className="h-3.5 w-3.5" />
-        {title}
-      </figcaption>
-    </figure>
-  );
-}
 export function ResidentVerificationPage() {
   const { residents, updateResident } = useAdmin();
   const statusFilter = useStatusFilter();
@@ -453,11 +406,33 @@ export function ResidentVerificationPage() {
                     <ShieldCheck className="h-4 w-4" />
                     Identity and Residency Verification
                   </h3>
-                  <p className="rounded-md border border-dashed border-input bg-muted/50 px-4 py-3 text-xs leading-5 text-muted-foreground">
-                    Valid ID and proof of residency are checked in person at the Barangay 902 office
-                    before an account is registered — the portal does not collect or store ID
-                    images.
-                  </p>
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <VerificationField label="Valid ID Type">
+                      {selectedResident.idType || "—"}
+                    </VerificationField>
+                    <VerificationField label="Valid ID Number">
+                      {selectedResident.idNumber || "—"}
+                    </VerificationField>
+                  </div>
+                  <div className="mt-4">
+                    {selectedResident.proofUrl ? (
+                      <a
+                        href={selectedResident.proofUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs font-semibold text-secondary hover:opacity-80"
+                      >
+                        <FileImage className="h-4 w-4" />
+                        View uploaded proof of residency
+                      </a>
+                    ) : (
+                      <p className="rounded-md border border-dashed border-input bg-muted/50 px-4 py-3 text-xs leading-5 text-muted-foreground">
+                        No proof of residency was uploaded with this registration — this account was
+                        likely created before file upload was added. Verify in person at the
+                        Barangay 902 office, or ask the resident to resubmit.
+                      </p>
+                    )}
+                  </div>
                 </section>
               </div>
               <aside className="border-t border-border bg-muted/40 px-5 py-6 sm:px-7 lg:border-l lg:border-t-0 lg:px-5">

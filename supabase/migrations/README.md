@@ -22,3 +22,4 @@ truth.
 | `20261011_add_transactions.sql` | `transactions` table + RLS + auto-create trigger |
 | `20261010_add_fr19_cancel_request.sql` | `document_requests.status` gains `'Cancelled'`; resident-cancel RLS policy (FR-19) |
 | `20261010_add_document_types_admin_rls.sql` | Admin-only insert/update RLS policies on `document_types` (FR-07) |
+| `20261010_add_fr02_residency_proof.sql` | `profiles.id_type`/`id_number`/`proof_of_residency_path` columns, resident self-update RLS policy, `residency-proofs` Storage bucket + RLS (FR-02) |
