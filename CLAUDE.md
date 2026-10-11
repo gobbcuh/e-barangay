@@ -85,6 +85,7 @@ document_requests (
   decision_reason text, reviewed_by uuid FK -> profiles, decided_at timestamptz,
   is_for_minor boolean not null default false, minor_name text,
   signature_path text not null,  -- added Oct 6, BR-09
+  released_to text,  -- added Oct 11, realism fix: who actually claimed the document on Released
   submitted_at timestamptz not null default now()
   -- partial unique index: one pending request per (resident_id, document_type_id)
 )
@@ -123,6 +124,8 @@ problem_reports (
     check (status in ('Pending Review','In Progress','Resolved','Referred','Closed')),
   priority text not null default 'Medium' check (priority in ('Low','Medium','High')),
   remarks text, reviewed_by uuid FK -> profiles,
+  referred_to text,  -- added Oct 10, FR-23 (which office a 'Referred' report went to)
+  reopen_reason text, reopened_at timestamptz,  -- added Oct 11, realism fix: resident disputes a 'Resolved' report
   submitted_at timestamptz not null default now()
 )
 
@@ -603,6 +606,60 @@ via the SQL Editor before the "referred to office" field works against
 real data — the rest of this pass (FR-01, FR-16, NFR-11) needed no schema
 changes. Not yet verified in a live browser (same sandbox limitation as
 the rest of this file).
+
+## Realism pass: resident reopen for "Resolved" reports; claimant capture on "Released" documents
+
+Jasmin asked whether status-tracking actually reflects real-world process
+— using "Resolved" on a problem report as the concrete worry: how does the
+system know a resolution is real, and does it just trust staff's word?
+
+**The answer kept, not changed:** a tracking system has no sensor for
+real-world physical state (whether the garbage was actually cleared) —
+every real civic-tech system (NYC 311, SeeClickFix, DILG BIMS) relies on
+staff self-attestation for exactly this kind of status, and that's already
+backed by the app's existing "written rationale required" pattern (a
+Resolved/Closed status already requires a non-empty remark, see
+`ProblemReportDetail.jsx`). That part isn't a gap.
+
+**The actual gap, now closed:** there was no resident-side check on that
+attestation. Built the standard real-world mitigation — ticket reopening:
+
+- **`problem_reports.reopen_reason`/`reopened_at`** (new columns) + a
+  narrow resident-self-update RLS policy, same shape as FR-19's
+  cancel-request policy — a resident can flip their own report from
+  `'Resolved'` back to `'In Progress'`, and only together with a reason;
+  `'Closed'` is deliberately NOT reopenable this way, since Closed means
+  the case is fully done (e.g. after being Referred elsewhere), not "staff
+  says it's fixed." See
+  `supabase/migrations/20261011_add_reopen_and_claimant.sql`.
+- `barangay-store.jsx` gains `reopenReport(reportId, reason)`, mirroring
+  `cancelRequest()`'s shape exactly.
+- `my-reports.jsx` shows a "This isn't actually resolved" action with a
+  required reason textarea, only on reports currently `'Resolved'`.
+  Reopening puts it back at `'In Progress'`, which naturally re-surfaces it
+  in staff's existing active queue — deliberately not adding a separate
+  audit_log entry or email notification for this action (scope
+  containment; the status flip itself is the signal staff already watch).
+
+Second, smaller gap found the same pass: marking a document request
+`'Released'` was a single click with nothing captured — unlike every
+other closing action in the app (rejecting a request requires a reason,
+marking a transaction Paid requires a real receipt number). Fixed:
+
+- **`document_requests.released_to`** (new column, same migration) — no
+  RLS change needed, staff/admin already have full update access.
+- `DocumentRequestsWorkspace.jsx`'s "Mark as Released" now opens a
+  confirm dialog requiring a typed claimant name before the status
+  change goes through, mirroring the existing "Mark as Paid" dialog
+  pattern in `TransactionHistoryPage`. `admin-store.jsx`'s
+  `updateDocument()` takes `releasedTo` alongside `status`/`remarks`.
+- Surfaced read-only on both sides once released: the admin detail view's
+  "closed" banner and the resident's `my-requests.jsx` card.
+
+**`20261011_add_reopen_and_claimant.sql` still needs to be run** by
+Jasmin via the SQL Editor before either of these works against real
+data. Not yet verified in a live browser (same sandbox limitation as the
+rest of this file).
 
 ## Where the rest of the context lives
 

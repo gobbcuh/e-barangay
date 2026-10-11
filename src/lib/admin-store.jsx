@@ -182,6 +182,7 @@ async function toDocument(row) {
     minorName: row.minor_name,
     status: row.status,
     remarks: row.decision_reason ?? "",
+    releasedTo: row.released_to ?? "",
     confirmation: signature
       ? `Confirmed accurate by applicant on ${formatDate(row.submitted_at)}`
       : "",
@@ -827,16 +828,20 @@ export function AdminProvider({ children }) {
     [logAction],
   );
 
-  // updates: { status?: one of DOCUMENT_STATUSES, remarks?: string }.
-  // decision_reason is the one general-purpose admin-note column document_
-  // requests has, so "remarks" in the UI maps to it. Reaching "Ready for
-  // pickup" also issues the certificate row (FR/BR on certificates table).
+  // updates: { status?: one of DOCUMENT_STATUSES, remarks?: string,
+  // releasedTo?: string }. decision_reason is the one general-purpose
+  // admin-note column document_requests has, so "remarks" in the UI maps
+  // to it. Reaching "Ready for pickup" also issues the certificate row
+  // (FR/BR on certificates table). releasedTo (-> released_to) captures
+  // who actually claimed the document on the "Released" transition, same
+  // written-record pattern as rejection reasons and payment receipts.
   const updateDocument = useCallback(
     async (id, updates) => {
       const target = documents.find((d) => d.id === id);
       if (!target || !adminIdRef.current) return { ok: false, error: "Request not found." };
       const patch = {};
       if (updates.remarks !== undefined) patch.decision_reason = updates.remarks;
+      if (updates.releasedTo !== undefined) patch.released_to = updates.releasedTo || null;
       if (updates.status) {
         patch.status = updates.status;
         patch.reviewed_by = adminIdRef.current;

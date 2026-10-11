@@ -121,6 +121,9 @@ function MyRequests() {
                   Pickup notification: Your document is ready at the Barangay Hall.
                 </p>
               ) : null}
+              {r.status === "Released" && r.releasedTo ? (
+                <p className="mt-3 text-xs text-muted-foreground">Claimed by {r.releasedTo}.</p>
+              ) : null}
               {/* FR-13: printable PDF certificate, available once staff mark the
                   request ready (or after it's released) and a certificate row
                   with a pdf_path exists. */}

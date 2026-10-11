@@ -24,3 +24,4 @@ truth.
 | `20261010_add_document_types_admin_rls.sql` | Admin-only insert/update RLS policies on `document_types` (FR-07) |
 | `20261010_add_fr02_residency_proof.sql` | `profiles.id_type`/`id_number`/`proof_of_residency_path` columns, resident self-update RLS policy, `residency-proofs` Storage bucket + RLS (FR-02) |
 | `20261010_add_fr23_referred_to.sql` | `problem_reports.referred_to` column (FR-23) |
+| `20261011_add_reopen_and_claimant.sql` | `problem_reports.reopen_reason`/`reopened_at` + resident-reopen RLS; `document_requests.released_to` column |

@@ -300,6 +300,8 @@ export function DocumentRequestsWorkspace() {
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState("");
   const [remarkDraft, setRemarkDraft] = useState("");
+  const [claimant, setClaimant] = useState("");
+  const [claimantError, setClaimantError] = useState("");
   const selected = documents.find((item) => item.id === selectedId);
   const history = selected ? (timelines[selected.rawId] ?? []) : [];
   const payment = selected
@@ -339,13 +341,15 @@ export function DocumentRequestsWorkspace() {
     setReason("");
     setReasonError("");
     setRemarkDraft(String(request.remarks ?? ""));
+    setClaimant("");
+    setClaimantError("");
   }
-  async function setStatus(status, message, remarks) {
+  async function setStatus(status, message, remarks, releasedTo) {
     if (!selected) return;
-    const result = await updateDocument(
-      selected.id,
-      remarks === undefined ? { status } : { status, remarks },
-    );
+    const updates = { status };
+    if (remarks !== undefined) updates.remarks = remarks;
+    if (releasedTo !== undefined) updates.releasedTo = releasedTo;
+    const result = await updateDocument(selected.id, updates);
     // updateDocument now reports whether the write actually succeeded — if
     // it didn't, show that instead of the success message, so staff don't
     // believe a status change went through when it didn't.
@@ -370,6 +374,19 @@ export function DocumentRequestsWorkspace() {
     );
     setReason("");
     setReasonError("");
+  }
+  // Document release used to be a single click with nothing captured,
+  // unlike every other closing action in this app (rejecting requires a
+  // reason, marking a transaction Paid requires a receipt number). Staff
+  // now have to type who actually claimed the document.
+  async function confirmRelease() {
+    if (!claimant.trim()) {
+      setClaimantError("Enter the name of the person who claimed the document.");
+      return;
+    }
+    await setStatus("Released", "Document marked as Released.", undefined, claimant.trim());
+    setClaimant("");
+    setClaimantError("");
   }
   function generate() {
     if (!selected || !draft) return;
@@ -811,7 +828,13 @@ export function DocumentRequestsWorkspace() {
                       </>
                     )}
                     {selected.status === "Ready for pickup" && (
-                      <Button onClick={() => setMode("release")}>
+                      <Button
+                        onClick={() => {
+                          setMode("release");
+                          setClaimant("");
+                          setClaimantError("");
+                        }}
+                      >
                         <PackageCheck className="h-4 w-4" />
                         Mark as Released
                       </Button>
@@ -832,6 +855,9 @@ export function DocumentRequestsWorkspace() {
                     {["Released", "Rejected"].includes(selected.status) && (
                       <p className="text-sm text-muted-foreground">
                         This request is closed. No further status changes are available.
+                        {selected.status === "Released" && selected.releasedTo
+                          ? ` Claimed by ${selected.releasedTo}.`
+                          : ""}
                       </p>
                     )}
                   </div>
@@ -875,17 +901,37 @@ export function DocumentRequestsWorkspace() {
                     <div className="rounded-md border border-gold-muted bg-accent/60 p-3">
                       <p className="text-sm font-semibold text-primary">Confirm release</p>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        Confirm that {selected.resident} has claimed the {selected.type}. This
-                        closes the request.
+                        Confirm who claimed the {selected.type}. This closes the request.
                       </p>
+                      <label htmlFor="claimant-name" className="mt-3 block text-sm font-semibold">
+                        Claimed by (required)
+                      </label>
+                      <Input
+                        id="claimant-name"
+                        value={claimant}
+                        onChange={(event) => {
+                          setClaimant(event.target.value);
+                          setClaimantError("");
+                        }}
+                        placeholder={`e.g. ${selected.resident}, or a named authorized representative`}
+                        className="mt-2 bg-card"
+                      />
+                      {claimantError && (
+                        <p className="mt-1 text-xs text-destructive">{claimantError}</p>
+                      )}
                       <div className="mt-2 flex gap-2">
-                        <Button
-                          size="sm"
-                          onClick={() => setStatus("Released", "Document marked as Released.")}
-                        >
+                        <Button size="sm" onClick={confirmRelease}>
                           Yes, mark as Released
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setMode("none")}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setMode("none");
+                            setClaimant("");
+                            setClaimantError("");
+                          }}
+                        >
                           Cancel
                         </Button>
                       </div>

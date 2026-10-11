@@ -102,6 +102,7 @@ async function toRequest(row) {
     minorName: row.minor_name,
     status: row.status,
     decisionReason: row.decision_reason,
+    releasedTo: row.released_to,
     certificateUrl,
     date: row.submitted_at?.slice(0, 10),
   };
@@ -132,6 +133,8 @@ function toReport(row, photoUrl) {
     priority: row.priority,
     remarks: row.remarks,
     referredTo: row.referred_to,
+    reopenReason: row.reopen_reason,
+    reopenedAt: row.reopened_at,
     date: row.submitted_at?.slice(0, 10),
   };
 }
@@ -738,6 +741,35 @@ export function AppProvider({ children }) {
     return { ok: true };
   }, []);
 
+  // Realism fix: staff marking a report "Resolved" is their own
+  // attestation that the issue was fixed in the real world — the system
+  // has no way to sense that directly, same as every real civic-tech
+  // system (NYC 311, SeeClickFix). This is the standard mitigation: the
+  // resident who filed it can say "no, it isn't" and reopen it. RLS (see
+  // supabase/migrations/20261011_add_reopen_and_claimant.sql) only allows
+  // this while status is 'Resolved' and only into 'In Progress', so a
+  // report staff has already fully 'Closed' (e.g. after being referred
+  // elsewhere) can't be touched this way.
+  const reopenReport = useCallback(async (reportId, reason) => {
+    const { data, error } = await supabase
+      .from("problem_reports")
+      .update({
+        status: "In Progress",
+        reopen_reason: reason,
+        reopened_at: new Date().toISOString(),
+      })
+      .eq("id", reportId)
+      .select("*")
+      .single();
+    if (error) {
+      return { ok: false, error: "This report can no longer be reopened." };
+    }
+    const photoUrl = data.photo_path ? await getSignedUrl(BUCKETS.photos, data.photo_path) : null;
+    const updated = toReport(data, photoUrl);
+    setMyReports((prev) => prev.map((r) => (r.id === reportId ? updated : r)));
+    return { ok: true };
+  }, []);
+
   const requests = myRequests;
   const reports = myReports;
 
@@ -761,6 +793,7 @@ export function AppProvider({ children }) {
       addReport,
       addRequest,
       cancelRequest,
+      reopenReport,
     }),
     [
       users,
@@ -778,6 +811,7 @@ export function AppProvider({ children }) {
       setUserStatus,
       logout,
       cancelRequest,
+      reopenReport,
       updateProfile,
       addReport,
       addRequest,
