@@ -172,10 +172,12 @@ end-to-end against real data.
 `supabase/migrations/20261010_add_profiles_is_active.sql` and confirmed
 applied the same day — Jasmin ran it from the borrowed laptop ("Success. No
 rows returned."). `/admin/staff-accounts` (create/deactivate staff
-accounts) is pending her live-browser verification, same as the FR-17 and
-calendar-dropdown fixes from this same pass — none of the three have been
-clicked through in a real browser yet (this sandbox can't reach the live
-Supabase project or run a browser).
+accounts), the FR-17 work, and the calendar-dropdown fixes from this same
+pass have all since been clicked through live on the deployed site by
+Jasmin (phone) — confirmed working, not just applied (this sandbox still
+can't reach the live Supabase project or run a browser itself, so this
+file relies on her report for anything past "the migration ran without
+error").
 
 `auth.users` is Supabase-managed, not part of our own design;
 `profiles.owner_id` is the connection point. A `handle_new_user()` trigger
@@ -319,19 +321,15 @@ Backlog audit:
     for.
   - **EmailJS account created, Oct 10 (Jasmin)** — Service ID
     `service_4yyzjsg`, Template ID `template_wqu14pn`, Public Key
-    `Tsyno4aF80qevE53B`, dropped into a local `.env`. **Not yet confirmed:**
-    whether the EmailJS template actually uses the exact variable names
+    `Tsyno4aF80qevE53B`, dropped into a local `.env`. **Confirmed, Oct 11
+    (Jasmin):** the EmailJS template does use the exact variable names
     the code sends — `{{to_email}}`, `{{to_name}}`, `{{subject}}`,
-    `{{message}}` — if the template body uses different placeholder
-    names, emails will send but arrive blank/wrong; check the template in
-    the EmailJS dashboard against those four names. Also still needed:
-    **these same three values added as environment variables on wherever
-    this app is actually deployed/published** (Vercel/Cloudflare/Lovable
-    publish settings, same place `VITE_SUPABASE_URL` already lives) —
-    this sandbox's local `.env` only affects local dev, not the live
-    site. Until the live deploy has them too, FR-20's in-system
-    notification still works regardless; email just won't send on the
-    live site yet.
+    `{{message}}` — checked directly against the template in the EmailJS
+    dashboard. **Also confirmed:** the same three values have been added
+    as environment variables on the live deploy (same place
+    `VITE_SUPABASE_URL` already lives), not just the local `.env`, so
+    status-change emails now actually send on the live site, not only in
+    local dev.
   - **Known trade-off, accepted for a class demo:** EmailJS's "public
     key" is meant to be shipped in client code the same way Supabase's
     anon key already is — but it does mean the send call is technically
@@ -352,9 +350,10 @@ the real enums; dead options with no backing data at all ("Additional
 Information Required", "Draft") were removed rather than implemented,
 since neither corresponds to an actual stored state.
 
-None of the above has been verified in a live browser yet (same sandbox
-limitation as the rest of this file) — flag these to Hans alongside the
-earlier FR-06/FR-17/calendar items for the live-testing pass.
+All of the above — plus the earlier FR-06/FR-17/calendar items — have
+since been clicked through live on the deployed site by Jasmin (this
+sandbox still can't run a browser itself, so this file relies on her
+report for anything past "the code builds and the migration ran").
 
 ## Staff/admin sign-in is a separate page, not a separate session type
 
@@ -407,8 +406,8 @@ constraint):
   resolves, for "Ready for pickup" and "Released" requests; a short
   "being prepared" message otherwise.
 
-Not yet verified in a live browser (same sandbox limitation). Flag to Hans
-alongside the rest.
+Confirmed working in a live browser by Jasmin (this sandbox still can't
+run one itself).
 
 ## FR-07: admin document-type management (found missing, then built)
 
@@ -437,9 +436,7 @@ existing `document_requests` rows FK to it, so removing a type isn't in
 scope here; only create and edit. **`20261010_add_document_types_admin_rls.sql`
 confirmed applied live Oct 10 2026** (Jasmin ran it via the SQL Editor —
 "Success. No rows returned."), so admin create/edit on `/admin/document-types`
-should now work end-to-end against real data. Still not yet verified in a
-live browser (same sandbox limitation as the rest of this file) — flag to
-Hans alongside the rest.
+works end-to-end against real data — confirmed in a live browser by Jasmin.
 
 ## FR-11, FR-21, FR-09/BR-02/03/04, BR-05: four more gaps found re-checking exact wording, all built
 
@@ -475,8 +472,7 @@ Continuing the exact-wording re-check (after FR-13/FR-07):
   rejection (`ResidentVerificationPage`'s `decide("Rejected")`) didn't.
   Now requires non-empty Admin Remarks first, matching the same pattern.
 
-All four lint/build clean. Not yet verified in a live browser (same
-sandbox limitation as the rest of this file).
+All four lint/build clean. Confirmed working in a live browser by Jasmin.
 
 ## FR-02: proof-of-residency upload — found NOT built, then built (Oct 10)
 
@@ -536,9 +532,8 @@ reversed UI copy that read as a deliberate design choice. Jasmin confirmed
 **`20261010_add_fr02_residency_proof.sql` confirmed applied live Oct 10
 2026**, and Supabase Auth's "Confirm email" setting has been turned off
 (Jasmin, same day) — the Confirm-email caveat above no longer applies, the
-upload-at-registration path is live, and FR-02 should now work end-to-end
-against real data. Still not verified in a live browser (same sandbox
-limitation as the rest of this file) — flag to Hans alongside the rest.
+upload-at-registration path is live, and FR-02 works end-to-end against
+real data — confirmed in a live browser by Jasmin.
 
 When embedding `profiles` from a table with more than one FK to it (e.g.
 `document_requests.resident_id` and `.reviewed_by`), disambiguate the
@@ -601,11 +596,10 @@ It found four more real gaps, now fixed:
   `business-rules.test.js` cover the actual logic that runs, not a
   parallel copy of it. All 19 pass (`npm test`).
 
-**`20261010_add_fr23_referred_to.sql` still needs to be run** by Jasmin
-via the SQL Editor before the "referred to office" field works against
-real data — the rest of this pass (FR-01, FR-16, NFR-11) needed no schema
-changes. Not yet verified in a live browser (same sandbox limitation as
-the rest of this file).
+**`20261010_add_fr23_referred_to.sql` confirmed applied live** by Jasmin
+via the SQL Editor, so the "referred to office" field works against real
+data (the rest of this pass — FR-01, FR-16, NFR-11 — needed no schema
+changes). Confirmed working in a live browser by Jasmin.
 
 ## Realism pass: resident reopen for "Resolved" reports; claimant capture on "Released" documents
 
@@ -656,10 +650,12 @@ marking a transaction Paid requires a real receipt number). Fixed:
 - Surfaced read-only on both sides once released: the admin detail view's
   "closed" banner and the resident's `my-requests.jsx` card.
 
-**`20261011_add_reopen_and_claimant.sql` still needs to be run** by
-Jasmin via the SQL Editor before either of these works against real
-data. Not yet verified in a live browser (same sandbox limitation as the
-rest of this file).
+**`20261011_add_reopen_and_claimant.sql` confirmed applied live Oct 11/12
+2026** by Jasmin via the SQL Editor, and both features — resident report
+reopening and claimant capture on document release — confirmed working in
+a live browser by Jasmin. The only thing left on this pass is Hans's
+assigned automated-test work (see NFR-11 above); nothing else is
+outstanding from this file's side.
 
 ## Where the rest of the context lives
 
