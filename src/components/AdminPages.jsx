@@ -792,7 +792,9 @@ export function AnnouncementsPage() {
             </div>
             <p className="mt-4 text-xs font-bold uppercase text-gold-strong">{item.category}</p>
             <h2 className="mt-1 text-lg font-bold">{item.title}</h2>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.description}</p>
+            <p className="mt-2 whitespace-pre-line text-sm leading-6 text-muted-foreground">
+              {item.description}
+            </p>
             <p className="mt-4 text-xs text-muted-foreground">Published {item.date}</p>
           </AdminCard>
         ))}
@@ -808,7 +810,21 @@ export function AnnouncementsPage() {
 export function FeedbackPage() {
   const { feedback, markFeedback } = useAdmin();
   const statusFilter = useStatusFilter();
-  const visible = feedback.filter((item) => !statusFilter || String(item.status) === statusFilter);
+  const [query, setQuery] = useState("");
+  const [rating, setRating] = useState("All");
+  const visible = useMemo(
+    () =>
+      feedback.filter(
+        (item) =>
+          (!statusFilter || String(item.status) === statusFilter) &&
+          (rating === "All" || String(item.rating) === rating) &&
+          [item.subject, item.message, item.resident]
+            .join(" ")
+            .toLowerCase()
+            .includes(query.toLowerCase()),
+      ),
+    [feedback, statusFilter, rating, query],
+  );
   return (
     <div>
       <AdminPageHeader
@@ -817,6 +833,22 @@ export function FeedbackPage() {
         description="Review resident comments and identify opportunities to improve barangay services."
       />
       <StatusFilterNotice status={statusFilter} to="/admin/resident-feedback" />
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <SearchField value={query} onChange={setQuery} placeholder="Search feedback, resident" />
+        <select
+          aria-label="Rating"
+          value={rating}
+          onChange={(e) => setRating(e.target.value)}
+          className="h-11 rounded-md border border-input bg-background px-3 text-sm"
+        >
+          <option value="All">All ratings</option>
+          {[5, 4, 3, 2, 1].map((n) => (
+            <option key={n} value={n}>
+              {n} star{n === 1 ? "" : "s"}
+            </option>
+          ))}
+        </select>
+      </div>
       <div className="space-y-4">
         {visible.map((item) => (
           <AdminCard key={item.id} className="p-5">

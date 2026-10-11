@@ -95,7 +95,7 @@ function Dashboard() {
             {announcements.slice(0, 3).map((item) => (
               <Card key={item.id} className="p-5">
                 <p className="font-semibold text-foreground">{item.title}</p>
-                <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+                <p className="mt-1 line-clamp-2 whitespace-pre-line text-sm text-muted-foreground">
                   {item.description}
                 </p>
               </Card>

@@ -1,7 +1,15 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ShieldCheck, UserPlus } from "lucide-react";
 import { useAdmin } from "@/lib/admin-store";
-import { AdminCard, AdminPageHeader, StatusBadge, TableShell, td, th } from "@/components/AdminUI";
+import {
+  AdminCard,
+  AdminPageHeader,
+  SearchField,
+  StatusBadge,
+  TableShell,
+  td,
+  th,
+} from "@/components/AdminUI";
 import { Button } from "@/components/ui/button";
 import BirthdayPicker from "@/components/BirthdayPicker";
 
@@ -15,6 +23,20 @@ export function StaffAccountsPage() {
   const [error, setError] = useState("");
   const [birthday, setBirthday] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const visibleAccounts = useMemo(
+    () =>
+      staffAccounts.filter(
+        (account) =>
+          (roleFilter === "All" || account.role === roleFilter) &&
+          (statusFilter === "All" ||
+            (statusFilter === "Active" ? account.isActive : !account.isActive)) &&
+          [account.name, account.email].join(" ").toLowerCase().includes(query.toLowerCase()),
+      ),
+    [staffAccounts, query, roleFilter, statusFilter],
+  );
 
   if (admin?.role !== "admin") {
     return (
@@ -165,6 +187,29 @@ export function StaffAccountsPage() {
           </form>
         </AdminCard>
       )}
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <SearchField value={query} onChange={setQuery} placeholder="Search name, email" />
+        <select
+          aria-label="Role"
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+          className="h-11 rounded-md border border-input bg-background px-3 text-sm capitalize"
+        >
+          <option value="All">All roles</option>
+          <option value="staff">Staff</option>
+          <option value="admin">Admin</option>
+        </select>
+        <select
+          aria-label="Status"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="h-11 rounded-md border border-input bg-background px-3 text-sm"
+        >
+          <option value="All">All statuses</option>
+          <option value="Active">Active</option>
+          <option value="Deactivated">Deactivated</option>
+        </select>
+      </div>
       <AdminCard>
         <TableShell>
           <thead>
@@ -177,7 +222,7 @@ export function StaffAccountsPage() {
             </tr>
           </thead>
           <tbody>
-            {staffAccounts.map((account) => (
+            {visibleAccounts.map((account) => (
               <tr key={account.id} className="transition hover:bg-muted/60">
                 <td className={td}>
                   <span className="font-medium">{account.name}</span>
@@ -220,11 +265,13 @@ export function StaffAccountsPage() {
                 </td>
               </tr>
             ))}
-            {staffAccounts.length === 0 && (
+            {visibleAccounts.length === 0 && (
               <tr>
                 <td className={td} colSpan={5}>
                   <p className="py-6 text-center text-sm text-muted-foreground">
-                    No staff accounts yet.
+                    {staffAccounts.length === 0
+                      ? "No staff accounts yet."
+                      : "No staff accounts match this filter."}
                   </p>
                 </td>
               </tr>

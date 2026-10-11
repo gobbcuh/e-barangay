@@ -641,7 +641,7 @@ function HomePage() {
                     <h3 className="mt-2 break-words text-xl font-bold leading-snug">
                       {item.title}
                     </h3>
-                    <p className="mt-3 text-sm leading-6 text-muted-foreground lg:min-h-18">
+                    <p className="mt-3 whitespace-pre-line text-sm leading-6 text-muted-foreground lg:min-h-18">
                       {item.description}
                     </p>
                     <a

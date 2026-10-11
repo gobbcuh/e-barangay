@@ -1,15 +1,7 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import {
-  Bell,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  LogOut,
-  Menu,
-  X,
-} from "lucide-react";
+import { Bell, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from "lucide-react";
 import { useAdmin } from "@/lib/admin-store";
 import { ADMIN_NAV } from "@/lib/admin-nav";
 import { Button } from "@/components/ui/button";
@@ -35,7 +27,9 @@ function NavGroup({ item, pathname, activeStatus, collapsed, onNavigate, newCoun
           <item.icon className="h-[18px] w-[18px] shrink-0" />
           {!collapsed && <span className="flex-1">{item.label}</span>}
           {newCount > 0 && (
-            <span className={`rounded-full bg-destructive px-2 py-0.5 text-[10px] font-bold uppercase text-destructive-foreground ${collapsed ? "absolute ml-6 -mt-6" : ""}`}>
+            <span
+              className={`rounded-full bg-destructive px-2 py-0.5 text-[10px] font-bold uppercase text-destructive-foreground ${collapsed ? "absolute ml-6 -mt-6" : ""}`}
+            >
               {collapsed ? newCount : `New ${newCount}`}
             </span>
           )}
@@ -98,7 +92,9 @@ export function AdminShell({ children }) {
   // Items count as seen once the admin leaves the page they were shown on.
   useEffect(() => {
     const kind =
-      pathname === "/admin/document-requests" ? "document" : pathname === "/admin/problem-reports"
+      pathname === "/admin/document-requests"
+        ? "document"
+        : pathname === "/admin/problem-reports"
           ? "report"
           : pathname === "/admin/resident-verification"
             ? "registration"
@@ -111,7 +107,10 @@ export function AdminShell({ children }) {
   const visibleNav = ADMIN_NAV.filter((item) => !item.roles || item.roles.includes(admin?.role));
   const logout = () => {
     logoutAdmin();
-    navigate({ to: "/", replace: true });
+    // Staff/admin sign-in lives at /staff-login (deliberately separate from
+    // the resident login at "/" — see staff-login.jsx), so logout should
+    // return there, not to the resident-facing homepage.
+    navigate({ to: "/staff-login", replace: true });
   };
   const content = (
     <>
@@ -122,7 +121,9 @@ export function AdminShell({ children }) {
         {!collapsed && (
           <div>
             <p className="text-sm font-bold text-primary-foreground">E-Barangay 902</p>
-            <p className="text-xs text-nav-muted">Admin Portal</p>
+            <p className="text-xs text-nav-muted">
+              {admin?.role === "admin" ? "Admin Portal" : "Staff Portal"}
+            </p>
           </div>
         )}
       </div>
@@ -136,7 +137,13 @@ export function AdminShell({ children }) {
             collapsed={collapsed}
             onNavigate={() => setMobileOpen(false)}
             newCount={
-              item.to === "/admin/document-requests" ? newDocs : item.to === "/admin/problem-reports" ? newReports : item.to === "/admin/resident-verification" ? newRegs : 0
+              item.to === "/admin/document-requests"
+                ? newDocs
+                : item.to === "/admin/problem-reports"
+                  ? newReports
+                  : item.to === "/admin/resident-verification"
+                    ? newRegs
+                    : 0
             }
           />
         ))}
@@ -209,7 +216,13 @@ export function AdminShell({ children }) {
           <div className="flex items-center gap-3">
             <Popover>
               <PopoverTrigger asChild>
-                <Button variant="outline" size="icon" aria-label="Notifications" title="Notifications" className="relative">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Notifications"
+                  title="Notifications"
+                  className="relative"
+                >
                   <Bell className="h-4 w-4" />
                   {adminAlerts.length > 0 && (
                     <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
@@ -222,14 +235,20 @@ export function AdminShell({ children }) {
                 <div className="flex items-center justify-between border-b border-border px-4 py-3">
                   <p className="text-sm font-semibold">Notifications</p>
                   {adminAlerts.length > 0 && (
-                    <button type="button" onClick={() => markAdminSeen()} className="text-xs font-medium text-primary hover:underline">
+                    <button
+                      type="button"
+                      onClick={() => markAdminSeen()}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
                       Mark all as read
                     </button>
                   )}
                 </div>
                 <ul className="max-h-80 overflow-y-auto">
                   {adminAlerts.length === 0 && (
-                    <li className="px-4 py-6 text-center text-sm text-muted-foreground">No new notifications</li>
+                    <li className="px-4 py-6 text-center text-sm text-muted-foreground">
+                      No new notifications
+                    </li>
                   )}
                   {adminAlerts.map((a) => (
                     <li key={a.id}>

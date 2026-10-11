@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { FilePlus2 } from "lucide-react";
 import { useAdmin, peso } from "@/lib/admin-store";
-import { AdminCard, AdminPageHeader, TableShell, td, th } from "@/components/AdminUI";
+import { AdminCard, AdminPageHeader, SearchField, TableShell, td, th } from "@/components/AdminUI";
 import { Button } from "@/components/ui/button";
 
 // FR-07: "The administrator shall allow... defining document types...
@@ -110,6 +110,14 @@ export function DocumentTypesPage() {
   const { admin, documentTypes, createDocumentType, updateDocumentType } = useAdmin();
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [query, setQuery] = useState("");
+  const visibleTypes = useMemo(
+    () =>
+      documentTypes.filter((type) =>
+        [type.name, type.requiredProofs].join(" ").toLowerCase().includes(query.toLowerCase()),
+      ),
+    [documentTypes, query],
+  );
 
   if (admin?.role !== "admin") {
     return (
@@ -158,6 +166,9 @@ export function DocumentTypesPage() {
           />
         </AdminCard>
       )}
+      <div className="mb-4">
+        <SearchField value={query} onChange={setQuery} placeholder="Search document types" />
+      </div>
       <AdminCard>
         <TableShell>
           <thead>
@@ -171,7 +182,7 @@ export function DocumentTypesPage() {
             </tr>
           </thead>
           <tbody>
-            {documentTypes.map((type) =>
+            {visibleTypes.map((type) =>
               editingId === type.id ? (
                 <tr key={type.id}>
                   <td className={td} colSpan={6}>
@@ -219,11 +230,13 @@ export function DocumentTypesPage() {
                 </tr>
               ),
             )}
-            {documentTypes.length === 0 && (
+            {visibleTypes.length === 0 && (
               <tr>
                 <td className={td} colSpan={6}>
                   <p className="py-6 text-center text-sm text-muted-foreground">
-                    No document types yet.
+                    {documentTypes.length === 0
+                      ? "No document types yet."
+                      : "No document types match this search."}
                   </p>
                 </td>
               </tr>

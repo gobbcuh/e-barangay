@@ -65,7 +65,9 @@ function Announcements() {
               </span>
             </div>
             <h2 className="mt-3 text-lg font-bold text-foreground">{a.title}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{a.description}</p>
+            <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+              {a.description}
+            </p>
           </Card>
         ))}
       </div>
