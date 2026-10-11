@@ -263,6 +263,13 @@ export function ResidentVerificationPage() {
       setRejectError("A rejection reason is required — add it to Admin Remarks above.");
       return;
     }
+    // The date input's `max` already blocks this in a real browser, but
+    // that's a client-side attribute, not a guarantee — re-check before
+    // it feeds BR-02's eligibility math.
+    if (residentSinceDraft && residentSinceDraft > new Date().toISOString().slice(0, 10)) {
+      setRejectError("Resident Since can't be a future date.");
+      return;
+    }
     setRejectError("");
     setConfirmation("");
     const result = await updateResident(selectedResident.id, {
@@ -478,6 +485,7 @@ export function ResidentVerificationPage() {
                     <input
                       id="resident-since"
                       type="date"
+                      max={new Date().toISOString().slice(0, 10)}
                       value={residentSinceDraft ?? ""}
                       onChange={(event) => setResidentSinceDraft(event.target.value)}
                       className="mt-2 w-full rounded-md border border-border bg-card px-3 py-2 text-sm text-foreground"
@@ -664,8 +672,18 @@ export function AnnouncementsPage() {
   const [editingId, setEditingId] = useState(null);
   const [notice, setNotice] = useState("");
   const [formError, setFormError] = useState("");
-  const visible = announcements.filter(
-    (item) => !statusFilter || String(item.status) === statusFilter,
+  const [query, setQuery] = useState("");
+  const visible = useMemo(
+    () =>
+      announcements.filter(
+        (item) =>
+          (!statusFilter || String(item.status) === statusFilter) &&
+          [item.title, item.description, item.category]
+            .join(" ")
+            .toLowerCase()
+            .includes(query.toLowerCase()),
+      ),
+    [announcements, statusFilter, query],
   );
   const editingItem = editingId ? announcements.find((item) => item.id === editingId) : null;
 
@@ -728,6 +746,9 @@ export function AnnouncementsPage() {
         }
       />
       <StatusFilterNotice status={statusFilter} to="/admin/announcements" />
+      <div className="mb-5">
+        <SearchField value={query} onChange={setQuery} placeholder="Search announcements" />
+      </div>
       {notice && (
         <p
           role="status"
@@ -743,7 +764,7 @@ export function AnnouncementsPage() {
           </h2>
           <form key={editingId ?? "new"} onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-semibold">
-              Title
+              Title<span className="ml-0.5 text-destructive">*</span>
               <input
                 name="title"
                 required
@@ -764,7 +785,7 @@ export function AnnouncementsPage() {
               </select>
             </label>
             <label className="text-sm font-semibold sm:col-span-2">
-              Message
+              Message<span className="ml-0.5 text-destructive">*</span>
               <textarea
                 name="description"
                 required

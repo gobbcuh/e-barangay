@@ -512,7 +512,7 @@ function ReportPage() {
           >
             <div className="space-y-5">
               <div className="grid gap-5 sm:grid-cols-2">
-                <Field label="Problem Category" error={errors.type}>
+                <Field label="Problem Category" error={errors.type} required>
                   <Select value={form.type} onChange={set("type")}>
                     <option value="">Select a problem category</option>
                     {CATEGORIES.map((t) => (
@@ -523,7 +523,7 @@ function ReportPage() {
                   </Select>
                 </Field>
 
-                <Field label="Date Observed" error={errors.observedOn}>
+                <Field label="Date Observed" error={errors.observedOn} required>
                   <Input
                     type="date"
                     max={today()}
@@ -533,7 +533,7 @@ function ReportPage() {
                 </Field>
               </div>
 
-              <Field label="Report Title" error={errors.title}>
+              <Field label="Report Title" error={errors.title} required>
                 <Input
                   value={form.title}
                   onChange={set("title")}
@@ -542,7 +542,7 @@ function ReportPage() {
                 />
               </Field>
 
-              <Field label="Detailed Description" error={errors.description}>
+              <Field label="Detailed Description" error={errors.description} required>
                 <Textarea
                   value={form.description}
                   onChange={set("description")}
@@ -620,14 +620,14 @@ function ReportPage() {
                 <Field label="House / Building No. (optional)">
                   <Input value={form.houseNo} onChange={set("houseNo")} placeholder="e.g. 12-B" />
                 </Field>
-                <Field label="Street / Area" error={errors.street}>
+                <Field label="Street / Area" error={errors.street} required>
                   <Input
                     value={form.street}
                     onChange={set("street")}
                     placeholder="e.g. Mabini Street"
                   />
                 </Field>
-                <Field label="Roads" error={errors.Roads}>
+                <Field label="Roads" error={errors.Roads} required>
                   <Select value={form.Roads} onChange={set("Roads")}>
                     <option value="">Select Roads</option>
                     {RoadsS.map((p) => (
@@ -642,7 +642,7 @@ function ReportPage() {
                 </Field>
               </div>
 
-              <Field label="Nearest Landmark" error={errors.landmark}>
+              <Field label="Nearest Landmark" error={errors.landmark} required>
                 <Input
                   value={form.landmark}
                   onChange={set("landmark")}
@@ -819,7 +819,12 @@ function ReportPage() {
           >
             <div className="space-y-6">
               <div>
-                <p className="text-sm font-semibold text-foreground">Resident E-Signature</p>
+                <p className="text-sm font-semibold text-foreground">
+                  Resident E-Signature
+                  <span className="ml-0.5 text-destructive" aria-hidden="true">
+                    *
+                  </span>
+                </p>
                 <p className="mb-3 text-xs text-muted-foreground">
                   This is the resident&apos;s own signature. It is not an official barangay
                   signature or approval.

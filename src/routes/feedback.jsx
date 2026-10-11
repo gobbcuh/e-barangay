@@ -109,7 +109,7 @@ function FeedbackPage() {
             </div>
           ) : (
             <form onSubmit={submit} className="space-y-4">
-              <Field label="Category" error={errors.category}>
+              <Field label="Category" error={errors.category} required>
                 <Select value={form.category} onChange={(e) => set("category", e.target.value)}>
                   <option value="">Select a category</option>
                   {CATEGORIES.map((c) => (
@@ -117,7 +117,7 @@ function FeedbackPage() {
                   ))}
                 </Select>
               </Field>
-              <Field label="Subject" error={errors.subject}>
+              <Field label="Subject" error={errors.subject} required>
                 <Input
                   value={form.subject}
                   maxLength={80}
@@ -126,7 +126,12 @@ function FeedbackPage() {
                 />
               </Field>
               <div>
-                <span className="mb-1.5 block text-sm font-medium text-foreground">Rating</span>
+                <span className="mb-1.5 block text-sm font-medium text-foreground">
+                  Rating
+                  <span className="ml-0.5 text-destructive" aria-hidden="true">
+                    *
+                  </span>
+                </span>
                 <div className="flex gap-1">
                   {[1, 2, 3, 4, 5].map((n) => (
                     <button
@@ -145,7 +150,7 @@ function FeedbackPage() {
                   <span className="mt-1 block text-xs text-destructive">{errors.rating}</span>
                 ) : null}
               </div>
-              <Field label="Message" error={errors.message}>
+              <Field label="Message" error={errors.message} required>
                 <Textarea
                   value={form.message}
                   maxLength={600}

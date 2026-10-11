@@ -1136,12 +1136,33 @@ export function AdminProvider({ children }) {
     [notifications, user?.id],
   );
 
-  const adminAlerts = useMemo(
-    () => [
+  // Same reasoning as the resident-side seenNotificationKeys above: no
+  // schema column for "read," and adminAlerts is derived entirely from
+  // live status columns (not a stored notification log), so read state
+  // lives client-side per admin. `key` is namespaced by kind so a
+  // document and a report that happen to share a display id (`id`,
+  // still shown as-is in the popover below) don't collide.
+  const [adminSeenKeys, setAdminSeenKeys] = useState(() => new Set());
+  useEffect(() => {
+    if (!admin?.id) {
+      setAdminSeenKeys(new Set());
+      return;
+    }
+    try {
+      const stored = JSON.parse(localStorage.getItem(`eb-admin-alerts-seen-${admin.id}`) ?? "[]");
+      setAdminSeenKeys(new Set(stored));
+    } catch {
+      setAdminSeenKeys(new Set());
+    }
+  }, [admin?.id]);
+
+  const adminAlerts = useMemo(() => {
+    const raw = [
       ...documents
         .filter((d) => d.status === "Submitted")
         .map((d) => ({
           id: d.id,
+          key: `document:${d.id}`,
           kind: "document",
           title: `New document request: ${d.type}`,
           resident: d.resident,
@@ -1151,6 +1172,7 @@ export function AdminProvider({ children }) {
         .filter((r) => r.status === "Pending Review")
         .map((r) => ({
           id: r.id,
+          key: `report:${r.id}`,
           kind: "report",
           title: `New problem report: ${r.type}`,
           resident: r.resident,
@@ -1160,15 +1182,38 @@ export function AdminProvider({ children }) {
         .filter((r) => r.status === "Pending Verification")
         .map((r) => ({
           id: r.id,
+          key: `registration:${r.id}`,
           kind: "registration",
           title: "New resident registration",
           resident: r.name,
           at: r.submitted,
         })),
-    ],
-    [documents, reports, residents],
+    ];
+    return raw.map((a) => ({ ...a, read: adminSeenKeys.has(a.key) }));
+  }, [documents, reports, residents, adminSeenKeys]);
+
+  // Marks alerts as read — a single kind (AdminShell's useEffect, when the
+  // admin leaves that kind's page) or all of them (the bell's "Mark all as
+  // read" button). This used to be a no-op (() => {}), so neither of those
+  // ever actually did anything — the button and the per-page tracking were
+  // both dead.
+  const markAdminSeen = useCallback(
+    (kind) => {
+      if (!admin?.id) return;
+      setAdminSeenKeys((prev) => {
+        const next = new Set(prev);
+        adminAlerts.filter((a) => !kind || a.kind === kind).forEach((a) => next.add(a.key));
+        try {
+          localStorage.setItem(`eb-admin-alerts-seen-${admin.id}`, JSON.stringify([...next]));
+        } catch {
+          // Private/incognito mode or storage disabled — same tradeoff as
+          // the resident-side read state above.
+        }
+        return next;
+      });
+    },
+    [admin?.id, adminAlerts],
   );
-  const markAdminSeen = useCallback(() => {}, []);
 
   const value = useMemo(
     () => ({

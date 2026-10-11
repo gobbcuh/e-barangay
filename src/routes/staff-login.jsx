@@ -99,7 +99,7 @@ function StaffLogin() {
 
         <Card className="p-5 sm:p-6">
           <form onSubmit={submit} className="space-y-4">
-            <Field label="Email">
+            <Field label="Email" required>
               <Input
                 type="email"
                 value={email}
@@ -107,7 +107,7 @@ function StaffLogin() {
                 autoFocus
               />
             </Field>
-            <Field label="Password">
+            <Field label="Password" required>
               <Input
                 type="password"
                 value={password}

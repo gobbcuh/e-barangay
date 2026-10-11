@@ -121,7 +121,7 @@ function ResetPassword() {
             </div>
           ) : ready ? (
             <form onSubmit={submit} className="space-y-4">
-              <Field label="New password">
+              <Field label="New password" required>
                 <Input
                   type="password"
                   value={password}
@@ -130,7 +130,7 @@ function ResetPassword() {
                   autoFocus
                 />
               </Field>
-              <Field label="Confirm new password">
+              <Field label="Confirm new password" required>
                 <Input
                   type="password"
                   value={confirm}

@@ -42,7 +42,7 @@ function TypeForm({ initial, submitLabel, onCancel, onSubmit }) {
   return (
     <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
       <label className="text-sm font-semibold sm:col-span-2">
-        Document type name
+        Document type name<span className="ml-0.5 text-destructive">*</span>
         <input
           value={form.name}
           onChange={set("name")}
@@ -52,7 +52,7 @@ function TypeForm({ initial, submitLabel, onCancel, onSubmit }) {
         />
       </label>
       <label className="text-sm font-semibold sm:col-span-2">
-        Required proofs
+        Required proofs<span className="ml-0.5 text-destructive">*</span>
         <input
           value={form.requiredProofs}
           onChange={set("requiredProofs")}
@@ -62,7 +62,7 @@ function TypeForm({ initial, submitLabel, onCancel, onSubmit }) {
         />
       </label>
       <label className="text-sm font-semibold">
-        Validity period (days)
+        Validity period (days)<span className="ml-0.5 text-destructive">*</span>
         <input
           type="number"
           min="1"

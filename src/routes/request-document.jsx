@@ -377,7 +377,7 @@ function RequestDocument() {
           description="Select the document you need and state its purpose."
         >
           <div className="space-y-5">
-            <Field label="Document Type" error={errors.type}>
+            <Field label="Document Type" error={errors.type} required>
               <Select value={form.type} onChange={set("type")}>
                 <option value="">Select a document</option>
                 {documentTypes.map((d) => (
@@ -387,7 +387,7 @@ function RequestDocument() {
                 ))}
               </Select>
             </Field>
-            <Field label="Purpose of Request" error={errors.purpose}>
+            <Field label="Purpose of Request" error={errors.purpose} required>
               <Textarea
                 value={form.purpose}
                 onChange={set("purpose")}
@@ -405,19 +405,32 @@ function RequestDocument() {
                 <div className="space-y-4 p-4">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="rounded-xl border border-border bg-card p-3.5">
+                      {/* Single source of truth for what's required — this
+                          used to also render as a separate "proofs to
+                          bring" checklist above the upload input below,
+                          wording that implied bringing physical copies
+                          in person. There's nothing to bring in person:
+                          these are uploaded here, online, before
+                          submitting. */}
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        Proofs to bring
+                        Required proofs
                       </p>
-                      <ul className="mt-2 space-y-2">
-                        {splitProofs(info.required_proofs).map((r, index) => (
-                          <li key={r} className="flex items-start gap-2 text-sm text-foreground">
-                            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-accent-foreground">
-                              {index + 1}
-                            </span>
-                            <span className="leading-6">{r}</span>
-                          </li>
-                        ))}
-                      </ul>
+                      {splitProofs(info.required_proofs).length > 0 ? (
+                        <ul className="mt-2 space-y-2">
+                          {splitProofs(info.required_proofs).map((r, index) => (
+                            <li key={r} className="flex items-start gap-2 text-sm text-foreground">
+                              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-accent-foreground">
+                                {index + 1}
+                              </span>
+                              <span className="leading-6">{r}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-2 text-sm text-muted-foreground">
+                          No proof documents are required for this document type.
+                        </p>
+                      )}
                     </div>
 
                     <div className="rounded-xl border border-border bg-card p-3.5">
@@ -461,7 +474,7 @@ function RequestDocument() {
                           — the upload input below has no `required` attribute
                           since it's multi-file, so submit() enforces this instead. */}
                       {splitProofs(info.required_proofs).length > 0
-                        ? "Upload required proofs"
+                        ? "Upload the required proofs listed above"
                         : "Upload proofs (optional)"}
                     </p>
                     <input
@@ -503,10 +516,10 @@ function RequestDocument() {
             </label>
             {form.isForMinor ? (
               <>
-                <Field label="Minor's Complete Name" error={errors.minorName}>
+                <Field label="Minor's Complete Name" error={errors.minorName} required>
                   <Input value={form.minorName} onChange={set("minorName")} />
                 </Field>
-                <Field label="Guardian Linking Document" error={errors.guardianDocument}>
+                <Field label="Guardian Linking Document" error={errors.guardianDocument} required>
                   <p className="mb-2 text-xs text-muted-foreground">
                     Upload proof you are the minor's parent or legal guardian — e.g. the minor's
                     birth certificate (showing your name) or a guardianship/custody document.
@@ -540,10 +553,10 @@ function RequestDocument() {
         >
           {editingResident ? (
             <div className="space-y-4">
-              <Field label="Complete Name" error={errors.name}>
+              <Field label="Complete Name" error={errors.name} required>
                 <Input value={form.name} onChange={set("name")} />
               </Field>
-              <Field label="Birthday / Date of Birth" error={errors.birthday}>
+              <Field label="Birthday / Date of Birth" error={errors.birthday} required>
                 <BirthdayPicker
                   value={form.birthday}
                   onChange={(value) => {
@@ -561,10 +574,10 @@ function RequestDocument() {
                   className="cursor-not-allowed"
                 />
               </Field>
-              <Field label="Address" error={errors.address}>
+              <Field label="Address" error={errors.address} required>
                 <Input value={form.address} onChange={set("address")} />
               </Field>
-              <Field label="Contact Information" error={errors.contact}>
+              <Field label="Contact Information" error={errors.contact} required>
                 <Input value={form.contact} onChange={set("contact")} />
               </Field>
             </div>
@@ -609,7 +622,12 @@ function RequestDocument() {
           <div className="mt-5">
             <div className="mb-2 flex items-center gap-2">
               <PenLine className="h-4 w-4 text-secondary" />
-              <p className="text-sm font-semibold text-foreground">Applicant Digital Signature</p>
+              <p className="text-sm font-semibold text-foreground">
+                Applicant Digital Signature
+                <span className="ml-0.5 text-destructive" aria-hidden="true">
+                  *
+                </span>
+              </p>
             </div>
             <p className="mb-2 text-xs text-muted-foreground">
               Applicant Confirmation only — this is not an official barangay signature or approval.

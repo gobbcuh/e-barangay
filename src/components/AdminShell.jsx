@@ -81,9 +81,10 @@ function NavGroup({ item, pathname, activeStatus, collapsed, onNavigate, newCoun
 }
 export function AdminShell({ children }) {
   const { admin, logoutAdmin, adminAlerts, markAdminSeen } = useAdmin();
-  const newDocs = adminAlerts.filter((a) => a.kind === "document").length;
-  const newReports = adminAlerts.filter((a) => a.kind === "report").length;
-  const newRegs = adminAlerts.filter((a) => a.kind === "registration").length;
+  const unreadAlerts = adminAlerts.filter((a) => !a.read);
+  const newDocs = unreadAlerts.filter((a) => a.kind === "document").length;
+  const newReports = unreadAlerts.filter((a) => a.kind === "report").length;
+  const newRegs = unreadAlerts.filter((a) => a.kind === "registration").length;
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const searchStr = useRouterState({ select: (state) => state.location.searchStr });
@@ -224,9 +225,9 @@ export function AdminShell({ children }) {
                   className="relative"
                 >
                   <Bell className="h-4 w-4" />
-                  {adminAlerts.length > 0 && (
+                  {unreadAlerts.length > 0 && (
                     <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
-                      {adminAlerts.length}
+                      {unreadAlerts.length}
                     </span>
                   )}
                 </Button>
@@ -234,7 +235,7 @@ export function AdminShell({ children }) {
               <PopoverContent align="end" className="w-80 p-0">
                 <div className="flex items-center justify-between border-b border-border px-4 py-3">
                   <p className="text-sm font-semibold">Notifications</p>
-                  {adminAlerts.length > 0 && (
+                  {unreadAlerts.length > 0 && (
                     <button
                       type="button"
                       onClick={() => markAdminSeen()}
@@ -251,7 +252,7 @@ export function AdminShell({ children }) {
                     </li>
                   )}
                   {adminAlerts.map((a) => (
-                    <li key={a.id}>
+                    <li key={a.key}>
                       <Link
                         to={
                           a.kind === "document"
@@ -261,11 +262,16 @@ export function AdminShell({ children }) {
                               : "/admin/problem-reports"
                         }
                         search={{ status: undefined }}
-                        className="flex gap-3 border-b border-border px-4 py-3 text-left hover:bg-muted"
+                        onClick={() => markAdminSeen(a.kind)}
+                        className={`flex gap-3 border-b border-border px-4 py-3 text-left hover:bg-muted ${
+                          a.read ? "" : "bg-accent/40"
+                        }`}
                       >
-                        <span className="mt-0.5 h-fit rounded-full bg-destructive px-2 py-0.5 text-[10px] font-bold uppercase text-destructive-foreground">
-                          New
-                        </span>
+                        {!a.read && (
+                          <span className="mt-0.5 h-fit rounded-full bg-destructive px-2 py-0.5 text-[10px] font-bold uppercase text-destructive-foreground">
+                            New
+                          </span>
+                        )}
                         <span className="min-w-0">
                           <span className="block text-sm font-medium">{a.title}</span>
                           <span className="block text-xs text-muted-foreground">

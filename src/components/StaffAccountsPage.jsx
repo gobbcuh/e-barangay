@@ -118,7 +118,7 @@ export function StaffAccountsPage() {
         <AdminCard className="mb-6 p-5">
           <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-semibold">
-              Full name
+              Full name<span className="ml-0.5 text-destructive">*</span>
               <input
                 name="fullName"
                 required
@@ -136,7 +136,7 @@ export function StaffAccountsPage() {
               </select>
             </label>
             <label className="text-sm font-semibold">
-              Email
+              Email<span className="ml-0.5 text-destructive">*</span>
               <input
                 type="email"
                 name="email"
@@ -145,7 +145,7 @@ export function StaffAccountsPage() {
               />
             </label>
             <label className="text-sm font-semibold">
-              Temporary password
+              Temporary password<span className="ml-0.5 text-destructive">*</span>
               <input
                 type="password"
                 name="password"
@@ -155,7 +155,7 @@ export function StaffAccountsPage() {
               />
             </label>
             <label className="text-sm font-semibold">
-              Date of birth
+              Date of birth<span className="ml-0.5 text-destructive">*</span>
               <div className="mt-2">
                 <BirthdayPicker value={birthday} onChange={setBirthday} />
               </div>
@@ -168,7 +168,7 @@ export function StaffAccountsPage() {
               />
             </label>
             <label className="text-sm font-semibold sm:col-span-2">
-              Address
+              Address<span className="ml-0.5 text-destructive">*</span>
               <input
                 name="address"
                 required

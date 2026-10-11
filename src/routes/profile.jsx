@@ -99,12 +99,12 @@ function Profile() {
         {editing ? (
           <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <Field label="Full Name" error={errors.fullName}>
+              <Field label="Full Name" error={errors.fullName} required>
                 <Input value={form.fullName ?? ""} onChange={set("fullName")} />
               </Field>
             </div>
 
-            <Field label="Birthday / Date of Birth" error={errors.birthday}>
+            <Field label="Birthday / Date of Birth" error={errors.birthday} required>
               <BirthdayPicker
                 value={form.birthday ?? ""}
                 onChange={(value) => {
@@ -133,18 +133,18 @@ function Profile() {
               </Select>
             </Field>
 
-            <Field label="Contact Number" error={errors.contact}>
+            <Field label="Contact Number" error={errors.contact} required>
               <Input value={form.contact ?? ""} onChange={set("contact")} />
             </Field>
 
             <div className="sm:col-span-2">
-              <Field label="Email Address" error={errors.email}>
+              <Field label="Email Address" error={errors.email} required>
                 <Input value={form.email ?? ""} onChange={set("email")} />
               </Field>
             </div>
 
             <div className="sm:col-span-2">
-              <Field label="Complete Address" error={errors.address}>
+              <Field label="Complete Address" error={errors.address} required>
                 <Input value={form.address ?? ""} onChange={set("address")} />
               </Field>
             </div>
