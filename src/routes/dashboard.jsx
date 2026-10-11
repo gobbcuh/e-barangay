@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useApp } from "@/lib/barangay-store";
 import { Card, StatusBadge } from "@/components/ui-kit";
+import { isImageAttachmentName } from "@/lib/storage";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
@@ -99,11 +100,23 @@ function Dashboard() {
                 <p className="mt-1 line-clamp-2 whitespace-pre-line text-sm text-muted-foreground">
                   {item.description}
                 </p>
-                {item.attachmentUrl && (
-                  <span className="mt-2 inline-flex items-center gap-1 text-xs text-secondary">
-                    <Paperclip className="h-3 w-3" /> Has attachment
-                  </span>
-                )}
+                {item.attachmentUrl &&
+                  (isImageAttachmentName(item.attachmentName) ? (
+                    <Link
+                      to="/announcements"
+                      className="mt-2 block overflow-hidden rounded-md border border-border"
+                    >
+                      <img
+                        src={item.attachmentUrl}
+                        alt={item.attachmentName ?? "Announcement attachment"}
+                        className="h-24 w-full object-cover"
+                      />
+                    </Link>
+                  ) : (
+                    <span className="mt-2 inline-flex items-center gap-1 text-xs text-secondary">
+                      <Paperclip className="h-3 w-3" /> Has attachment
+                    </span>
+                  ))}
               </Card>
             ))}
           </div>

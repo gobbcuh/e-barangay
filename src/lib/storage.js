@@ -67,6 +67,13 @@ export function getPublicUrl(bucket, path) {
   return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
 }
 
+// No stored content-type column for announcement attachments — this is
+// just enough to tell an image (render inline, Facebook-post style) from
+// anything else (PDF, etc. — render as a document preview tile instead).
+export function isImageAttachmentName(name) {
+  return /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(name || "");
+}
+
 // Uploads an arbitrary File (proof document, report photo, etc.) and
 // returns the storage path to save in a `file_path`/`photo_path` column.
 export async function uploadFile(bucket, ownerId, file) {

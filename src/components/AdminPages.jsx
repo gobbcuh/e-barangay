@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { peso, useAdmin } from "@/lib/admin-store";
 import { checkRejectionReason } from "@/lib/business-rules";
+import { isImageAttachmentName } from "@/lib/storage";
 import {
   AdminCard,
   AdminPageHeader,
@@ -834,17 +835,38 @@ export function AnnouncementsPage() {
             <p className="mt-2 whitespace-pre-line text-sm leading-6 text-muted-foreground">
               {item.description}
             </p>
-            {item.attachmentUrl && (
-              <a
-                href={item.attachmentUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:underline"
-              >
-                <Paperclip className="h-3.5 w-3.5" />
-                {item.attachmentName ?? "View attachment"}
-              </a>
-            )}
+            {item.attachmentUrl &&
+              (isImageAttachmentName(item.attachmentName) ? (
+                <a
+                  href={item.attachmentUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 block overflow-hidden rounded-lg border border-border"
+                >
+                  <img
+                    src={item.attachmentUrl}
+                    alt={item.attachmentName ?? "Announcement attachment"}
+                    className="max-h-72 w-full object-cover"
+                  />
+                </a>
+              ) : (
+                <a
+                  href={item.attachmentUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 flex items-center gap-3 rounded-lg border border-border bg-muted/40 p-3 transition hover:bg-muted"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
+                    <FileText className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-foreground">
+                      {item.attachmentName ?? "Attachment"}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">View document</span>
+                  </span>
+                </a>
+              ))}
             <p className="mt-4 text-xs text-muted-foreground">Published {item.date}</p>
           </AdminCard>
         ))}
