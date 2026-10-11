@@ -15,6 +15,7 @@ import { useApp } from "@/lib/barangay-store";
 import logo from "@/assets/barangay-logo.png";
 import { calculateAge, isFutureDate } from "@/lib/resident-age";
 import BirthdayPicker, { formatBirthday } from "@/components/BirthdayPicker";
+import DatePicker, { formatIsoDate } from "@/components/DatePicker";
 import { Button, Card, Field, Input, Select } from "@/components/ui-kit";
 
 export const Route = createFileRoute("/register")({
@@ -155,8 +156,14 @@ function Register() {
       else if (isFutureDate(form.birthday)) next.birthday = "Birthday cannot be a future date.";
       else if (age === null || age > 120) next.birthday = "Please select a valid date of birth.";
       if (!form.sex) next.sex = "Please select your sex.";
-      if (!/^[0-9+\s()-]{7,}$/.test(form.contact.trim()))
-        next.contact = "Enter a valid contact number.";
+      {
+        // PH mobile numbers only: 09XXXXXXXXX (11 digits) or +639XXXXXXXXX.
+        // The old rule just checked "7+ digits/symbols", which let through
+        // numbers of any length in any country's format.
+        const digitsOnly = form.contact.replace(/[\s()-]/g, "");
+        if (!/^(\+63|0)9\d{9}$/.test(digitsOnly))
+          next.contact = "Enter a valid Philippine mobile number (e.g. 0917 555 0142).";
+      }
       if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) next.email = "Enter a valid email address.";
     }
     if (target === 2) {
@@ -301,7 +308,7 @@ function Register() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
-                  <Field label="Full Name" error={errors.fullName}>
+                  <Field label="Full Name" error={errors.fullName} required>
                     <Input
                       value={form.fullName}
                       onChange={set("fullName")}
@@ -310,7 +317,7 @@ function Register() {
                   </Field>
                 </div>
 
-                <Field label="Birthday / Date of Birth (Required)" error={errors.birthday}>
+                <Field label="Birthday / Date of Birth" error={errors.birthday} required>
                   <BirthdayPicker
                     value={form.birthday}
                     onChange={(value) => {
@@ -331,7 +338,7 @@ function Register() {
                   />
                 </Field>
 
-                <Field label="Sex" error={errors.sex}>
+                <Field label="Sex" error={errors.sex} required>
                   <Select value={form.sex} onChange={set("sex")}>
                     <option value="">Select sex</option>
                     <option value="Male">Male</option>
@@ -339,16 +346,24 @@ function Register() {
                   </Select>
                 </Field>
 
-                <Field label="Contact Number" error={errors.contact}>
+                <Field label="Contact Number" error={errors.contact} required>
                   <Input
                     value={form.contact}
-                    onChange={set("contact")}
+                    onChange={(e) => {
+                      // Strip anything that isn't a digit/plus/separator as
+                      // they type, so garbage characters never get in —
+                      // the actual PH-format check still runs on submit.
+                      const cleaned = e.target.value.replace(/[^0-9+\s()-]/g, "");
+                      setForm((prev) => ({ ...prev, contact: cleaned }));
+                    }}
                     placeholder="0917 555 0142"
+                    inputMode="tel"
+                    maxLength={20}
                   />
                 </Field>
 
                 <div className="sm:col-span-2">
-                  <Field label="Email Address" error={errors.email}>
+                  <Field label="Email Address" error={errors.email} required>
                     <Input
                       type="email"
                       value={form.email}
@@ -369,20 +384,39 @@ function Register() {
               <p className="mt-0.5 mb-5 text-sm text-muted-foreground">
                 Where you currently reside within the barangay.
               </p>
+
+              {/* Barangay/city are fixed for every resident of this single-
+                  barangay app, so they're shown here as context rather than
+                  asked for — residents no longer have to type "Barangay 902,
+                  Zone 100, Maynila" into the address box themselves. */}
+              <div className="mb-4 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-sm text-muted-foreground">
+                <span className="font-semibold text-foreground">Barangay 902</span> · Zone 100 ·
+                District 6 · Maynila{" "}
+                <span className="text-xs">(fixed — this portal only serves this barangay)</span>
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
-                  <Field label="Complete Address" error={errors.address}>
+                  <Field
+                    label="House No. / Block &amp; Lot / Subdivision"
+                    error={errors.address}
+                    required
+                  >
                     <Input
                       value={form.address}
                       onChange={set("address")}
-                      placeholder="House No., Street, Barangay 902, Zone 100, Maynila"
+                      placeholder="e.g. 123 Blk 4 Lot 5, Sunrise Subdivision"
                     />
                   </Field>
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    No need to repeat the street, barangay, or city here — that's covered by the
+                    fields below.
+                  </p>
                 </div>
 
-                <Field label="Streets or Roads" error={errors.Roads}>
+                <Field label="Street or Road" error={errors.Roads} required>
                   <Select value={form.Roads} onChange={set("Roads")}>
-                    <option value="">Select streets or roads</option>
+                    <option value="">Select street or road</option>
                     {RoadsS.map((p) => (
                       <option key={p} value={p}>
                         {p}
@@ -399,8 +433,17 @@ function Register() {
                   />
                 </Field>
 
-                <Field label="Date You Started Residing Here" error={errors.residentSince}>
-                  <Input type="date" value={form.residentSince} onChange={set("residentSince")} />
+                <Field label="Date You Started Residing Here" error={errors.residentSince} required>
+                  <DatePicker
+                    value={form.residentSince}
+                    onChange={(value) => {
+                      setForm((prev) => ({ ...prev, residentSince: value }));
+                      setErrors((prev) => ({ ...prev, residentSince: undefined }));
+                    }}
+                    invalid={Boolean(errors.residentSince)}
+                    placeholder="Select the date you started residing here"
+                    defaultMonthFallback={new Date(new Date().getFullYear() - 1, 0, 1)}
+                  />
                 </Field>
               </div>
             </Card>
@@ -413,7 +456,7 @@ function Register() {
                 Used by the barangay office to verify your identity.
               </p>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Valid ID Type" error={errors.idType}>
+                <Field label="Valid ID Type" error={errors.idType} required>
                   <Select value={form.idType} onChange={set("idType")}>
                     <option value="">Select a valid ID</option>
                     {ID_TYPES.map((t) => (
@@ -424,7 +467,7 @@ function Register() {
                   </Select>
                 </Field>
 
-                <Field label="Valid ID Number" error={errors.idNumber}>
+                <Field label="Valid ID Number" error={errors.idNumber} required>
                   <Input
                     value={form.idNumber}
                     onChange={set("idNumber")}
@@ -436,6 +479,7 @@ function Register() {
                   <Field
                     label="Upload Proof of Residency (photo of your valid ID, or a homeowners' association certificate)"
                     error={errors.proofFile}
+                    required
                   >
                     <input
                       type="file"
@@ -477,7 +521,7 @@ function Register() {
                   <SummaryRow label="Nearest Landmark" value={form.landmark} />
                   <SummaryRow
                     label="Resident Since"
-                    value={form.residentSince ? formatBirthday(form.residentSince) : ""}
+                    value={form.residentSince ? formatIsoDate(form.residentSince) : ""}
                   />
                   <SummaryRow
                     label="Valid ID"
@@ -495,7 +539,7 @@ function Register() {
                   <Lock className="h-4 w-4 text-secondary" /> Step 4 · Account Password
                 </h2>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Password" error={errors.password}>
+                  <Field label="Password" error={errors.password} required>
                     <Input
                       type="password"
                       value={form.password}
@@ -503,7 +547,7 @@ function Register() {
                       placeholder="At least 8 characters"
                     />
                   </Field>
-                  <Field label="Confirm Password" error={errors.confirmPassword}>
+                  <Field label="Confirm Password" error={errors.confirmPassword} required>
                     <Input
                       type="password"
                       value={form.confirmPassword}

@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate, useRouterState, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Eye,
@@ -197,6 +198,12 @@ function HomePage() {
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  // Separate from message/error above (which live down inside the login
+  // form, easy to miss below the Sign In button) — this renders as a big
+  // banner right under the header so it's the first thing visible after
+  // the post-registration redirect, no scrolling required.
+  const [registrationNotice, setRegistrationNotice] = useState("");
+  const [registrationWarning, setRegistrationWarning] = useState("");
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotMessage, setForgotMessage] = useState("");
@@ -211,11 +218,15 @@ function HomePage() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
   // Show a confirmation when a resident has just submitted a registration.
+  // Rendered as a prominent banner right under the header (see below) —
+  // not stashed in the login form's own message/error state, which sits
+  // below the Sign In button and was easy to miss entirely.
   useEffect(() => {
     if (new URLSearchParams(searchStr).get("registered") === "1") {
-      setMessage(
+      setRegistrationNotice(
         "Registration submitted. Your account is pending verification by the barangay office. You can sign in once it is approved.",
       );
+      window.scrollTo({ top: 0, behavior: "smooth" });
       // If the proof-of-residency upload failed during that registration
       // (see register()'s warning in barangay-store.jsx), surface it here
       // instead of letting the generic success message imply everything
@@ -224,7 +235,7 @@ function HomePage() {
       try {
         const warning = sessionStorage.getItem("eb-registration-warning");
         if (warning) {
-          setError(warning);
+          setRegistrationWarning(warning);
           sessionStorage.removeItem("eb-registration-warning");
         }
       } catch {
@@ -354,6 +365,34 @@ function HomePage() {
           </nav>
         ) : null}
       </header>
+
+      {registrationNotice ? (
+        <div className="border-b border-success/30 bg-success/10 px-5 py-3 sm:px-8" role="status">
+          <div className="mx-auto flex max-w-7xl items-start gap-3">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-foreground">{registrationNotice}</p>
+              {registrationWarning ? (
+                <p className="mt-1.5 flex items-start gap-1.5 text-xs text-destructive">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{registrationWarning}</span>
+                </p>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setRegistrationNotice("");
+                setRegistrationWarning("");
+              }}
+              aria-label="Dismiss"
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <main>
         <section

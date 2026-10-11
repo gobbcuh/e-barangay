@@ -39,10 +39,17 @@ export function Button({ variant = "primary", className = "", ...props }) {
   );
 }
 
-export function Field({ label, error, children }) {
+export function Field({ label, error, required = false, children }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-sm font-medium text-foreground">{label}</span>
+      <span className="mb-1.5 block text-sm font-medium text-foreground">
+        {label}
+        {required ? (
+          <span className="ml-0.5 text-destructive" aria-hidden="true">
+            *
+          </span>
+        ) : null}
+      </span>
       {children}
       {error ? <span className="mt-1 block text-xs text-destructive">{error}</span> : null}
     </label>
