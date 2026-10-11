@@ -11,6 +11,11 @@ export const BUCKETS = {
   // FR-02: proof of residency/valid ID, uploaded at registration (see
   // supabase/migrations/20261010_add_fr02_residency_proof.sql).
   residencyProofs: "residency-proofs",
+  // Announcement attachments — public, unlike every bucket above (see
+  // supabase/migrations/20261011_add_announcements_attachment.sql): the
+  // public /announcements page and homepage preview need to show these
+  // to unauthenticated visitors too.
+  announcementAttachments: "announcement-attachments",
 };
 
 // SignaturePad gives us canvas.toDataURL("image/png") — convert that back
@@ -53,6 +58,13 @@ export async function getSignedUrl(bucket, path, expiresIn = 3600) {
     return null;
   }
   return data.signedUrl;
+}
+
+// Public buckets (currently just announcement-attachments) can be read
+// directly — no signing, no network round-trip, just a URL string.
+export function getPublicUrl(bucket, path) {
+  if (!path) return null;
+  return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
 }
 
 // Uploads an arbitrary File (proof document, report photo, etc.) and

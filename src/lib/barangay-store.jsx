@@ -8,7 +8,14 @@ import {
   useCallback,
 } from "react";
 import { supabase } from "@/supabaseClient";
-import { BUCKETS, uploadSignature, uploadDataUrl, uploadFile, getSignedUrl } from "@/lib/storage";
+import {
+  BUCKETS,
+  uploadSignature,
+  uploadDataUrl,
+  uploadFile,
+  getSignedUrl,
+  getPublicUrl,
+} from "@/lib/storage";
 
 const AppContext = createContext(null);
 
@@ -61,6 +68,10 @@ function toAnnouncement(row) {
     category: row.category ?? "General",
     description: row.body,
     date: row.published_at?.slice(0, 10),
+    // Public bucket — plain URL string, no signing/network call needed
+    // (see storage.js's getPublicUrl), so this stays a sync mapper.
+    attachmentUrl: getPublicUrl(BUCKETS.announcementAttachments, row.attachment_path),
+    attachmentName: row.attachment_name,
   };
 }
 

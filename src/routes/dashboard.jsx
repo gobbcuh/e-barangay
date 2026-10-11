@@ -4,6 +4,7 @@ import {
   FileText,
   Megaphone,
   PackageCheck,
+  Paperclip,
   Clock,
   ClipboardList,
 } from "lucide-react";
@@ -98,6 +99,11 @@ function Dashboard() {
                 <p className="mt-1 line-clamp-2 whitespace-pre-line text-sm text-muted-foreground">
                   {item.description}
                 </p>
+                {item.attachmentUrl && (
+                  <span className="mt-2 inline-flex items-center gap-1 text-xs text-secondary">
+                    <Paperclip className="h-3 w-3" /> Has attachment
+                  </span>
+                )}
               </Card>
             ))}
           </div>

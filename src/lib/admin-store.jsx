@@ -10,7 +10,7 @@ import {
 import { useApp } from "@/lib/barangay-store";
 import { supabase } from "@/supabaseClient";
 import { createProvisionClient } from "@/lib/supabaseProvisionClient";
-import { BUCKETS, getSignedUrl, uploadPdfBytes } from "@/lib/storage";
+import { BUCKETS, getPublicUrl, getSignedUrl, uploadFile, uploadPdfBytes } from "@/lib/storage";
 import {
   sendStatusEmail,
   documentStatusEmail,
@@ -242,6 +242,10 @@ function toAnnouncement(row) {
     date: formatDate(row.published_at),
     postedAt: formatDateTime(row.published_at),
     status: "Published",
+    // Public bucket — getPublicUrl is a plain string build, no network
+    // call, so toAnnouncement can stay a sync function.
+    attachmentUrl: getPublicUrl(BUCKETS.announcementAttachments, row.attachment_path),
+    attachmentName: row.attachment_name,
   };
 }
 
@@ -950,12 +954,37 @@ export function AdminProvider({ children }) {
     [reports, fetchReports, logAction],
   );
 
+  // file is an optional File (image/PDF) from the composer's new file
+  // input. Upload is wrapped in try/catch — same approach as FR-02's
+  // proof-of-residency upload and FR-13's certificate PDF — so a Storage
+  // hiccup doesn't block publishing the announcement text itself; the
+  // announcement still goes out, just without the attachment.
+  const uploadAnnouncementAttachment = useCallback(async (file) => {
+    if (!file) return { path: null, name: null };
+    try {
+      const path = await uploadFile(BUCKETS.announcementAttachments, adminIdRef.current, file);
+      return { path, name: file.name };
+    } catch (err) {
+      console.error("Failed to upload announcement attachment", err);
+      return { path: null, name: null, error: true };
+    }
+  }, []);
+
   const addAnnouncement = useCallback(
-    async (title, category, description) => {
+    async (title, category, description, file) => {
       if (!adminIdRef.current) return { ok: false, error: "Not signed in." };
+      const { path: attachmentPath, name: attachmentName } =
+        await uploadAnnouncementAttachment(file);
       const { data, error } = await supabase
         .from("announcements")
-        .insert({ title, category, body: description, author_id: adminIdRef.current })
+        .insert({
+          title,
+          category,
+          body: description,
+          author_id: adminIdRef.current,
+          attachment_path: attachmentPath,
+          attachment_name: attachmentName,
+        })
         .select("*")
         .single();
       if (error) {
@@ -966,17 +995,31 @@ export function AdminProvider({ children }) {
       await logAction(`Published announcement: ${title}`, "announcements", data.id);
       return { ok: true };
     },
-    [logAction],
+    [logAction, uploadAnnouncementAttachment],
   );
 
   // FR-16: "create, edit, and publish announcements" — addAnnouncement
   // above only ever covered create+publish (there's no draft state, every
   // row is published immediately). This is the missing "edit" half.
+  //
+  // file: a new File to upload and attach (replaces any existing one).
+  // removeAttachment: true clears the existing attachment with no
+  // replacement. Passing neither leaves the current attachment as-is.
   const updateAnnouncement = useCallback(
-    async (id, title, category, description) => {
+    async (id, title, category, description, file, removeAttachment = false) => {
+      const updates = { title, category, body: description };
+      if (file) {
+        const { path: attachmentPath, name: attachmentName } =
+          await uploadAnnouncementAttachment(file);
+        updates.attachment_path = attachmentPath;
+        updates.attachment_name = attachmentName;
+      } else if (removeAttachment) {
+        updates.attachment_path = null;
+        updates.attachment_name = null;
+      }
       const { data, error } = await supabase
         .from("announcements")
-        .update({ title, category, body: description })
+        .update(updates)
         .eq("id", id)
         .select("*")
         .single();
@@ -990,7 +1033,7 @@ export function AdminProvider({ children }) {
       await logAction(`Edited announcement: ${title}`, "announcements", id);
       return { ok: true };
     },
-    [logAction],
+    [logAction, uploadAnnouncementAttachment],
   );
 
   // FR-20: in-system status notification for residents. `documents`/

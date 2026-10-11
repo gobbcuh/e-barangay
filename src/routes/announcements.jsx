@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Megaphone, CalendarDays } from "lucide-react";
+import { Megaphone, CalendarDays, Paperclip } from "lucide-react";
 import { useApp } from "@/lib/barangay-store";
 import { Card, PageHeader } from "@/components/ui-kit";
 
@@ -68,6 +68,17 @@ function Announcements() {
             <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
               {a.description}
             </p>
+            {a.attachmentUrl && (
+              <a
+                href={a.attachmentUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:underline"
+              >
+                <Paperclip className="h-3.5 w-3.5" />
+                {a.attachmentName ?? "View attachment"}
+              </a>
+            )}
           </Card>
         ))}
       </div>

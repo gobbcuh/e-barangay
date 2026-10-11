@@ -16,6 +16,7 @@ import {
   Megaphone,
   MessageSquareText,
   PackageCheck,
+  Paperclip,
   Phone,
   Search,
   Send,
@@ -683,15 +684,25 @@ export function AnnouncementsPage() {
     const title = String(data.get("title"));
     const category = String(data.get("category"));
     const description = String(data.get("description"));
+    const attachmentInput = data.get("attachment");
+    const file = attachmentInput && attachmentInput.size > 0 ? attachmentInput : null;
+    const removeAttachment = data.get("removeAttachment") === "on";
     if (editingId) {
-      const result = await updateAnnouncement(editingId, title, category, description);
+      const result = await updateAnnouncement(
+        editingId,
+        title,
+        category,
+        description,
+        file,
+        removeAttachment,
+      );
       if (!result?.ok) {
         setFormError(result?.error ?? "Failed to save changes. Please try again.");
         return;
       }
       setNotice("Announcement updated successfully.");
     } else {
-      const result = await addAnnouncement(title, category, description);
+      const result = await addAnnouncement(title, category, description, file);
       if (!result?.ok) {
         setFormError(result?.error ?? "Failed to publish. Please try again.");
         return;
@@ -760,6 +771,34 @@ export function AnnouncementsPage() {
                 className="mt-2 min-h-28 w-full rounded-md border border-input bg-background p-3"
               />
             </label>
+            <label className="text-sm font-semibold sm:col-span-2">
+              Attachment (image or PDF, optional)
+              <input
+                type="file"
+                name="attachment"
+                accept="image/*,application/pdf"
+                className="mt-2 block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
+              />
+              {editingItem?.attachmentUrl && (
+                <span className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                  Current:{" "}
+                  <a
+                    href={editingItem.attachmentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-secondary underline"
+                  >
+                    {editingItem.attachmentName ?? "attachment"}
+                  </a>
+                  <label className="ml-1 flex items-center gap-1.5 font-normal">
+                    <input type="checkbox" name="removeAttachment" />
+                    Remove it
+                  </label>
+                  <span>— uploading a new file above replaces it either way.</span>
+                </span>
+              )}
+            </label>
             {formError && <p className="text-xs text-destructive sm:col-span-2">{formError}</p>}
             <div className="flex gap-2 sm:col-span-2">
               <Button type="submit">{editingId ? "Save changes" : "Publish announcement"}</Button>
@@ -795,6 +834,17 @@ export function AnnouncementsPage() {
             <p className="mt-2 whitespace-pre-line text-sm leading-6 text-muted-foreground">
               {item.description}
             </p>
+            {item.attachmentUrl && (
+              <a
+                href={item.attachmentUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:underline"
+              >
+                <Paperclip className="h-3.5 w-3.5" />
+                {item.attachmentName ?? "View attachment"}
+              </a>
+            )}
             <p className="mt-4 text-xs text-muted-foreground">Published {item.date}</p>
           </AdminCard>
         ))}
